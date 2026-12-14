@@ -3,7 +3,7 @@
   "name": "Akaire",
   "version": "0.4.3",
   "minAppVersion": "1.13.0",
-  "description": "Local AI editor using Claude Code, Codex, Ollama, or ChatGPT.",
+  "description": "Review your writing with Claude Code, Codex, Ollama, or ChatGPT.",
   "author": "asonas",
   "isDesktopOnly": true
 }

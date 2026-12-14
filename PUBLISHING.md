@@ -1,145 +1,53 @@
-# obsidian-akaire コミュニティ公開フロー
+# Akaire のリリース手順
 
-## 公開前チェックリスト
+Akaire は Obsidian の Community directory に登録済みです。新しい版は、タグを push すると GitHub Actions がリリースを作り、directory がそれを自動で審査します。
 
-| 項目 | 状態 |
-|---|---|
-| `manifest.json` | OK |
-| `README.md` | OK |
-| `LICENSE` | **未** ← 追加必須 |
-| GitHub remote | **未** |
-| Git tag / GitHub Release | **未** |
+## リリースの手順
 
-## プラグインID再考
+1. main で lint、テスト、build が通ることを確かめる。
 
-公式ガイドラインでは `id` / `name` に `obsidian-` プレフィックスや `Obsidian` を含めない方針。一度公開したIDは変更不可なので、`id: "obsidian-akaire"` → `"akaire"` にリネームしておくのが無難。`name: "Akaire"` はそのままでよい。
+   ```sh
+   pnpm run lint:css && pnpm run lint:ts && pnpm test && pnpm run build
+   ```
 
-## 提出ステップ
+2. 次の4ファイルのバージョンを `x.y.z` 形式で揃えて上げる。
+   - `manifest.json` の `version`
+   - `package.json` の `version`
+   - `package-lock.json` の `version`（2か所）
+   - `versions.json`（`"x.y.z": "<minAppVersion>"` の行を足す）
 
-### 1. LICENSE 追加
+3. `Release x.y.z` というコミットを作り、同じ名前のタグ（`v` なし）を付けて push する。
 
-MIT推奨。`gh repo create` 時に `--license mit` で生成するか、別途ファイルを作成。
+   ```sh
+   git commit -m "Release x.y.z"
+   git tag -s x.y.z -m x.y.z
+   git push origin main
+   git push origin x.y.z
+   ```
 
-### 2. GitHubリポジトリ作成 + push
+4. `.github/workflows/release.yml` が動く。lint、テスト、build、タグと `manifest.json` の一致確認、成果物の attestation を行い、`main.js`、`manifest.json`、`styles.css` を添付した GitHub Release を作る。
 
-```sh
-gh repo create asonas/obsidian-akaire --public --source=. --license mit --remote=origin --push
-```
+5. [community.obsidian.md](https://community.obsidian.md/) のダッシュボードで、その版の審査結果を見る。出ていなければ「Check for new releases」を押す。
 
-### 3. ビルド
+## 審査で見られること
 
-```sh
-pnpm run build
-```
+- Error が1件でもあると、その版は Failed になる。直して次の版を出す。
+- Warning と Recommendation では Failed にならない。
+- リリース前に確かめたい場合は、ダッシュボードの「Review branch」でブランチを審査にかけられる。
 
-### 4. GitHub Release 作成
+これまでに Failed や Warning になった項目:
 
-タグは `v` プレフィックスなしで `manifest.json` の `version` と完全一致させる。`main.js` / `manifest.json` / `styles.css` は **個別ファイルとしてアセット添付**（source.zip に含まれているだけではNG）。
+- 理由の書かれていない ESLint の無効化コメント（`eslint-disable` など）は Error になる。無効化が必要なら `-- 理由` を付ける。
+- 線の種類や色を指定した `text-decoration` は CSS lint の Warning になる。指摘箇所の下線は枠線と背景画像で描いている。
+- `fs` と `child_process` の使用、クリップボードの使用は、毎回 Warning か Recommendation として表示される。CLI の実行に必要なので残している。用途は README の「Local system access」に書いてある。
 
-```sh
-gh release create 0.0.1 --title "0.0.1" --notes "Initial release" \
-  dist/main.js manifest.json styles.css
-```
+## 守るルール
 
-### 5. obsidianmd/obsidian-releases へPR
+版を出す前に、変更が次の文書に反していないか確かめる。
 
-```sh
-gh repo fork obsidianmd/obsidian-releases --clone --remote=true
-cd obsidian-releases
-```
-
-`community-plugins.json` の **末尾に追加**:
-
-```json
-{
-  "id": "akaire",
-  "name": "Akaire",
-  "author": "asonas",
-  "description": "Local AI editor that reviews your writing using Claude Code CLI",
-  "repo": "asonas/obsidian-akaire"
-}
-```
-
-注意点:
-
-- `id` は `manifest.json` と完全一致
-- `repo` は `owner/name` 形式（URLではない）
-- 末尾のカンマやJSON構文エラーで自動チェックが落ちる
-
-### 6. ブランチを切ってPR
-
-```sh
-git checkout -b add-akaire
-git add community-plugins.json
-git commit -m "Add Akaire plugin"
-git push origin add-akaire
-gh pr create --repo obsidianmd/obsidian-releases --base master --web
-```
-
-## PRテンプレートのチェックリスト
-
-PR作成時、以下のテンプレートが自動で読み込まれる。すべて自分で確認してチェックを入れる。
-
-- [ ] 高品質と認める／メンテを継続する誓約
-- [ ] テストプラットフォーム: Windows / macOS / Linux / Android / iOS のどれで検証したか
-- [ ] GitHub Release に `main.js` / `manifest.json` / `styles.css` が個別ファイルとしてアップ済み
-- [ ] Release名が `manifest.json` の version と完全一致（`v` なし）
-- [ ] `manifest.json` の `id` と `community-plugins.json` の `id` が一致
-- [ ] README に目的・使い方が書かれている
-- [ ] [Developer policies](https://docs.obsidian.md/Developer+policies) を読み、準拠していると判断した
-- [ ] [Plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines) を読み、self-review 済み
-- [ ] LICENSE がある
-- [ ] 他プラグインのコードを使っている場合、ライセンス互換性とREADMEへの帰属表示OK
-
-## 審査の流れ
-
-- 自動チェック（GitHub Actions の bot）が manifest 整合性、release ファイルの存在、ID重複などを検証
-- 自動チェック通過後、Obsidianチームが手動レビュー（コードを実際に読まれる）
-- 修正リクエストが来ることが多いので気長に対応
-- マージは **Obsidianチームメンバーのみが可能**。他のコミュニティメンバーはコメントだけ
-- 早ければ数日、レビュー混雑時は数週間〜1ヶ月
-
-## 提出前の自己レビュー推奨ポイント
-
-よく指摘される箇所:
-
-- `console.log` をプロダクションで残さない
-- `innerHTML` の使用を避け、`createEl()` などObsidian APIを使う
-- グローバル名前空間に変数を漏らさない
-- `setTimeout` / `setInterval` は `registerInterval()` でライフサイクルに登録
-- 設定タブのラベルにアクセシビリティ配慮
-
-## 最短コマンド列まとめ
-
-```sh
-cd /Users/asonas/ghq/github.com/asonas/obsidian-akaire
-
-# 1. LICENSE作成 / manifest.json の id を "akaire" に変更（任意）
-git add -A
-git commit -m "Prepare for community release: LICENSE, rename id"
-
-# 2. GitHub repo作成 + push
-gh repo create asonas/obsidian-akaire --public --source=. --license mit --remote=origin --push
-
-# 3. ビルド + リリース
-pnpm run build
-gh release create 0.0.1 --title "0.0.1" --notes "Initial release" \
-  dist/main.js manifest.json styles.css
-
-# 4. obsidian-releases にPR
-gh repo fork obsidianmd/obsidian-releases --clone --remote=true
-cd obsidian-releases
-# community-plugins.json を編集してエントリ追加
-git checkout -b add-akaire
-git commit -am "Add Akaire plugin"
-git push origin add-akaire
-gh pr create --repo obsidianmd/obsidian-releases --base master --web
-```
-
-## 参考リンク
-
-- [obsidianmd/obsidian-releases](https://github.com/obsidianmd/obsidian-releases)
-- [Submit your plugin - Developer Documentation](https://docs.obsidian.md/Plugins/Releasing/Submit+your+plugin)
-- [Submission requirements for plugins](https://docs.obsidian.md/Plugins/Releasing/Submission+requirements+for+plugins)
-- [Developer policies](https://docs.obsidian.md/Developer+policies)
+- [Developer policies](https://docs.obsidian.md/community-directory/developer-policies): テレメトリ、自己更新、難読化は禁止。通信先、vault の外のファイルへのアクセス、アカウントや支払いが必要なことは README に書く。
+- [Submission requirements for plugins](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins): 説明文は250文字以内でピリオドで終える。Node.js の API を使うので `isDesktopOnly` は `true` のままにする。
 - [Plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines)
+- [Manifest](https://docs.obsidian.md/Reference/Manifest)
+
+通信先やローカルへのアクセスを増やす変更では、README の「Network use」と「Local system access」も同じコミットで更新する。

@@ -1,6 +1,6 @@
 # Akaire (赤入れ)
 
-An Obsidian plugin that runs your notes through a local AI client and shows the feedback inline. The name comes from 赤入れ, the red-pen marks Japanese editors leave on a manuscript.
+An Obsidian plugin that runs your notes through the AI provider you choose and shows the feedback inline. The name comes from 赤入れ, the red-pen marks Japanese editors leave on a manuscript.
 
 I wanted a writing reviewer that lives inside Obsidian instead of a separate tab or chat window. Open a note, run a command, read comments next to the paragraphs they apply to.
 
@@ -23,7 +23,7 @@ Choose the provider and model in Obsidian's Akaire settings. Claude Code and Cod
 
 ### ChatGPT
 
-Select "ChatGPT" as the provider, then choose "Continue with ChatGPT" in the settings. Akaire opens your browser to sign in to ChatGPT, and reviews and chat then run on your ChatGPT plan. Use "Refresh models" to load the models your plan offers, and "Manage usage" (also shown in the sidebar) to open ChatGPT's usage settings. Usage is consumed from your ChatGPT plan, and when the plan or the app's limit is reached, the sidebar says so and links to those settings. "Sign out" removes the sign-in from this device and revokes the token.
+Select "ChatGPT" as the provider, then choose "Continue with ChatGPT" in the settings. Akaire opens your browser to sign in to ChatGPT, and reviews and chat then run on your ChatGPT plan. Use "再取得" (refresh) in the "Model list" row to load the models your plan offers, and "使用量を管理" (manage usage, also shown in the sidebar) to open ChatGPT's usage settings. Usage is consumed from your ChatGPT plan, and when the plan or the app's limit is reached, the sidebar says so and links to those settings. "サインアウト" (sign out) removes the sign-in from this device and revokes the token.
 
 Signing in with ChatGPT is a preview feature from OpenAI. Its behavior and availability can change, and not every ChatGPT account is eligible.
 
@@ -34,13 +34,30 @@ Signing in with ChatGPT is a preview feature from OpenAI. Its behavior and avail
 - For Ollama, a running local server and a pulled model.
 - For ChatGPT, a ChatGPT account and a web browser for signing in. The Codex CLI is not required.
 
+### Accounts and payment
+
+Akaire itself is free and needs no account of its own. The provider you choose may need one:
+
+- Claude Code: an Anthropic account that the Claude Code CLI is signed in to, with a paid Claude plan or API billing.
+- Codex: an OpenAI account that the Codex CLI is signed in to, with a ChatGPT plan or API billing.
+- ChatGPT: a ChatGPT account. Reviews and chat consume your plan's usage, and not every plan or account is eligible.
+- Ollama: no account. A model running on your own server costs nothing.
+
+Check each provider's own pricing for what your plan includes.
+
 Akaire includes its default textlint engine and rules, so textlint does not need to be installed separately. If the note has a `.textlintrc` in one of its parent directories, Akaire uses the external `textlint` CLI for that custom configuration. When that CLI is not installed, Akaire falls back to the bundled rules and shows an `npm install -g` command for `textlint` and the rules named in the `.textlintrc`.
 
 ## Installation
 
-The plugin is not yet listed in the Obsidian community plugin browser. For now you can install it manually:
+Install Akaire from the Obsidian community plugin browser:
 
-1. Build the plugin (see [Development](#development)) or grab `manifest.json`, `main.js`, and `styles.css` from a release.
+1. Open Settings, Community plugins, and select Browse.
+2. Search for "Akaire" and select Install.
+3. Select Enable.
+
+To install it manually instead:
+
+1. Build the plugin (see [Development](#development)) or grab `manifest.json`, `main.js`, and `styles.css` from a [release](https://github.com/asonas/obsidian-akaire/releases).
 2. Copy those three files into `<your-vault>/.obsidian/plugins/akaire/`.
 3. Enable Akaire in Settings, Community plugins.
 
