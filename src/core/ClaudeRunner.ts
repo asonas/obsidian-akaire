@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import type { ReviewComment } from '../types';
+import { toReviewComments } from './reviewComments';
 import { log } from '../util/logger';
 import { extractJsonObject } from '../util/extractJsonObject';
 import type {
@@ -65,9 +65,9 @@ export const REVIEW_SCHEMA = {
           contextAfter: { type: 'string', minLength: 1 },
           severity: { enum: ['info', 'suggestion', 'warning'] },
           message: { type: 'string' },
-          // 「適用」で quote の範囲をこの文字列に置き換える。助言の文を入れられると
-          // 本文が助言で上書きされるので、置換後の本文そのものに限る。
-          suggestion: {
+          // 「適用」で quote の範囲をこの文字列に置き換える。suggestion という名前だと
+          // モデルが助言を書くため、置き換え文だと分かる名前にしている。
+          replacement: {
             type: 'string',
             description: 'quote を置き換える本文そのもの。助言や説明は message に書き、置き換え文が決められない場合はこのフィールドを省略する。',
           },
@@ -96,12 +96,13 @@ export function buildReviewUserPrompt(args: ReviewArgs): string {
     '同じ文字列が複数回現れる場合は、context によって候補を一意に絞れるように選んでください。',
     'id は各コメントで一意な短い文字列にしてください（例: c1, c2, c3, ...）。',
     '',
-    'message と suggestion の使い分け:',
+    'message と replacement の使い分け:',
     '- message: 何が問題で、どう直すとよいかの説明。読み手への助言はすべてここに書く。',
-    '- suggestion: ユーザーが「適用」を押すと、本文の quote の部分がこの文字列にそのまま置き換わる。quote の代わりに本文へ入る文字列だけを書く。',
-    '- 「〜してはいかがでしょうか」「〜を示すとよい」のような助言や説明を suggestion に書いてはいけない。',
-    '- 著者にしか分からない情報（具体的な期間、数値、固有名詞など）が必要で置き換え文を決められない場合は、suggestion を省略し、message で直し方を伝える。',
-    '例: quote が「長い間」で、期間を具体的にするよう勧める場合、message に「具体的な期間を示すか、期間が重要でなければ「これまでに」とするとよい」と書き、suggestion は「これまでに」とするか省略する。',
+    '- replacement: ユーザーが「適用」を押すと、本文の quote の部分がこの文字列にそのまま置き換わる。quote の代わりに本文へ入る文字列だけを書く。',
+    '- 「〜してはいかがでしょうか」「〜を示すとよい」のような助言や説明を replacement に書いてはいけない。',
+    '- 著者にしか分からない情報（具体的な期間、数値、固有名詞など）が必要で置き換え文を決められない場合は、replacement を省略し、message で直し方を伝える。',
+    '- 内容を掘り下げる、例や理由を書き足すといった、書き足しを勧める指摘でも、何を書くかは著者が決めることなので replacement を省略する。',
+    '例: quote が「長い間」で、期間を具体的にするよう勧める場合、message に「具体的な期間を示すか、期間が重要でなければ「これまでに」とするとよい」と書き、replacement は「これまでに」とするか省略する。',
     '',
     '<schema>',
     JSON.stringify(REVIEW_SCHEMA),
@@ -157,7 +158,7 @@ export class ClaudeRunner {
     }
 
     return {
-      comments: inner.comments as ReviewComment[],
+      comments: toReviewComments(inner.comments),
       newSessionId: sessionId,
       rawStdout: stdout,
       structuredOutput: outerMaybe.structured_output,

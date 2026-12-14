@@ -2,7 +2,7 @@ import type { ReviewComment, PersistedAnchor, ChatMessage, AnchorStatus } from '
 import { findAnchor } from '../editor/anchorMatcher';
 import { splitParagraphs, paragraphHash, diffParagraphs } from '../util/paragraphHash';
 import { log } from '../util/logger';
-import { ConversationGoneError, type ReviewRunner, type StartChatResult } from './ReviewRunner';
+import { ConversationGoneError, type KeepAsIsItem, type ReviewRunner, type StartChatResult } from './ReviewRunner';
 import type { TextlintRunner } from './TextlintRunner';
 import type { PromptResolver } from './PromptResolver';
 
@@ -294,14 +294,14 @@ export class ReviewSession {
     this.comments = this.comments.filter((c) => keepIds.has(c.id));
   }
 
-  private collectKeepAsIs(): Array<{ quote: string; message: string; suggestion?: string }> {
-    const out: Array<{ quote: string; message: string; suggestion?: string }> = [];
+  private collectKeepAsIs(): KeepAsIsItem[] {
+    const out: KeepAsIsItem[] = [];
     for (const a of this.anchors.values()) {
       if (a.status !== 'kept') continue;
       out.push({
         quote: a.comment.quote,
         message: a.comment.message,
-        ...(a.comment.suggestion ? { suggestion: a.comment.suggestion } : {}),
+        ...(a.comment.suggestion ? { replacement: a.comment.suggestion } : {}),
       });
     }
     // Claude へ送るプロンプトの肥大化を抑えるため、kept は直近 N 件のみに絞る。

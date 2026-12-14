@@ -49,6 +49,18 @@ describe('ChatGptRunner.review', () => {
     expect(result.newSessionId).toBeTruthy();
   });
 
+  it('maps replacement to the applied text and drops advice placed there', async () => {
+    const reply = JSON.stringify({
+      comments: [
+        { id: 'c1', quote: 'ですです', contextBefore: '文章', contextAfter: '。', severity: 'warning', message: '重複', replacement: 'です' },
+        { id: 'c2', quote: '文章', contextBefore: 'x', contextAfter: 'ですです', severity: 'suggestion', message: '掘り下げる', replacement: '具体例を一文添えてみてください。' },
+      ],
+    });
+    const { client } = fakeResponder([reply]);
+    const result = await new ChatGptRunner({ client, model: 'm' }).review(reviewArgs());
+    expect(result.comments.map((c) => c.suggestion)).toEqual(['です', undefined]);
+  });
+
   it('accepts JSON wrapped in a code fence', async () => {
     const { client } = fakeResponder([`\`\`\`json\n${REVIEW_JSON}\n\`\`\``]);
     const result = await new ChatGptRunner({ client, model: 'm' }).review(reviewArgs());

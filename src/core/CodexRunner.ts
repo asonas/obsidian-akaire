@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import type { ReviewComment } from '../types';
+import { toReviewComments } from './reviewComments';
 import { extractJsonObject } from '../util/extractJsonObject';
 import { buildReviewUserPrompt, buildStartChatUserPrompt } from './ClaudeRunner';
 import type {
@@ -22,7 +22,7 @@ export class CodexRunner {
     const parsed = extractJsonObject(result.reply) as { comments?: unknown };
     if (!Array.isArray(parsed.comments)) throw new Error('Codex schema mismatch');
     return {
-      comments: parsed.comments as ReviewComment[],
+      comments: toReviewComments(parsed.comments),
       newSessionId: result.sessionId,
       rawStdout: result.stdout,
       structuredOutput: parsed,

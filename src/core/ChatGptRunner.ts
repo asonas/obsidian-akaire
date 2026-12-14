@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ReviewComment } from '../types';
+import { toReviewComments } from './reviewComments';
 import { extractJsonObject } from '../util/extractJsonObject';
 import { buildReviewUserPrompt, buildStartChatUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
 import { ChatGptError } from './ChatGptError';
@@ -33,7 +33,7 @@ export class ChatGptRunner implements ReviewRunner {
       input: [...input, { role: 'assistant', content }],
     });
     return {
-      comments: parsed.comments as ReviewComment[],
+      comments: toReviewComments(parsed.comments),
       newSessionId: sessionId,
       rawStdout: content,
       structuredOutput: parsed,

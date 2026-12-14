@@ -3,7 +3,7 @@ import type { ReviewComment } from '../types';
 export type KeepAsIsItem = {
   quote: string;
   message: string;
-  suggestion?: string;
+  replacement?: string;
 };
 
 export type ReviewArgs = {

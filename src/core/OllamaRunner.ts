@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { requestUrl } from 'obsidian';
-import type { ReviewComment } from '../types';
+import { toReviewComments } from './reviewComments';
 import { extractJsonObject } from '../util/extractJsonObject';
 import { buildReviewUserPrompt, buildStartChatUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
 import {
@@ -27,7 +27,7 @@ export class OllamaRunner {
     const sessionId = randomUUID();
     this.sessions.set(sessionId, [...messages, { role: 'assistant', content }]);
     return {
-      comments: parsed.comments as ReviewComment[],
+      comments: toReviewComments(parsed.comments),
       newSessionId: sessionId,
       rawStdout: content,
       structuredOutput: parsed,

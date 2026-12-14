@@ -115,9 +115,9 @@ describe('buildReviewUserPrompt', () => {
     expect(prompt).toMatch(/JSON.*のみ|only.*JSON/i);
   });
 
-  // 「適用」は quote を suggestion で置き換える。助言の文が入ると本文が助言で
+  // 「適用」は quote を置き換え文で置き換える。助言の文が入ると本文が助言で
   // 上書きされた不具合の再発防止。
-  it('tells the model that suggestion is replacement text, not advice', () => {
+  it('tells the model that replacement is text for the note, not advice', () => {
     const prompt = buildReviewUserPrompt({
       text: 'x',
       systemPrompt: '',
@@ -125,8 +125,8 @@ describe('buildReviewUserPrompt', () => {
       vaultDir: '/tmp',
     });
     expect(prompt).toContain('quote の部分がこの文字列にそのまま置き換わる');
-    expect(prompt).toContain('suggestion を省略し');
-    expect(REVIEW_SCHEMA.properties.comments.items.properties.suggestion.description)
+    expect(prompt).toContain('replacement を省略し');
+    expect(REVIEW_SCHEMA.properties.comments.items.properties.replacement.description)
       .toContain('quote を置き換える本文そのもの');
   });
 
