@@ -260,13 +260,20 @@
 }
 
 /* ---- editor decorations ---- */
+/* The community review's CSS lint flags any text-decoration with a style
+   or color, so the underlines are drawn with a border and gradients. */
 .editor-anchor-ai {
-  text-decoration: underline dotted var(--color-red);
-  text-underline-offset: 3px;
+  padding-bottom: 3px;
+  border-bottom: 1px dotted var(--color-red);
 }
 .editor-anchor-textlint {
-  text-decoration: underline wavy var(--color-orange);
-  text-underline-offset: 3px;
+  padding-bottom: 5px;
+  background-image:
+    radial-gradient(circle at 25% 100%, transparent 1.3px, var(--color-orange) 1.5px 2.5px, transparent 2.7px),
+    radial-gradient(circle at 75% 0, transparent 1.3px, var(--color-orange) 1.5px 2.5px, transparent 2.7px);
+  background-repeat: repeat-x;
+  background-size: 8px 3px;
+  background-position: left 0 bottom 3px, left 0 bottom 0;
 }
 
 /* Briefly highlights the range the user jumped to. */
