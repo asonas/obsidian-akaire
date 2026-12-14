@@ -222,6 +222,28 @@
   letter-spacing: 0.04em;
   color: var(--akaire-ink-faint);
 }
+.akaire-state[data-kind="notice"] {
+  border-style: solid;
+}
+.akaire-state__command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.akaire-state__command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--akaire-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--akaire-ink);
+}
+.akaire-state__command button {
+  flex-shrink: 0;
+  font-size: 11px;
+}
 .akaire-state[data-kind="reviewing"] {
   border-style: solid;
   border-color: var(--akaire-red);

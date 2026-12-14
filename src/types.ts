@@ -38,4 +38,10 @@ export interface TextlintMessage {
 
 export type TextlintResult =
   | { available: false; reason: string }
-  | { available: true; messages: TextlintMessage[] };
+  | {
+      available: true;
+      messages: TextlintMessage[];
+      // 外部の textlint が無く、ユーザーの .textlintrc の代わりに内蔵ルールで
+      // チェックしたときだけ入る。.textlintrc を使うためのインストールコマンド。
+      installCommand?: string;
+    };

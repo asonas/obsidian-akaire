@@ -25,7 +25,7 @@ Choose the provider and model in Obsidian's Akaire settings. Claude Code and Cod
 - The CLI for the selected remote provider: [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) or [Codex](https://developers.openai.com/codex/cli/).
 - For Ollama, a running local server and a pulled model.
 
-Akaire includes its default textlint engine and rules, so textlint does not need to be installed separately. If the note has a `.textlintrc` in one of its parent directories, Akaire uses the external `textlint` CLI for that custom configuration.
+Akaire includes its default textlint engine and rules, so textlint does not need to be installed separately. If the note has a `.textlintrc` in one of its parent directories, Akaire uses the external `textlint` CLI for that custom configuration. When that CLI is not installed, Akaire falls back to the bundled rules and shows an `npm install -g` command for `textlint` and the rules named in the `.textlintrc`.
 
 ## Installation
 
@@ -68,7 +68,7 @@ Claude Code and Codex authentication is handled by the selected CLI. For Ollama,
 The Obsidian community directory flags two capabilities that Akaire uses by design. Both are required for the plugin to function, and what they are used for is described below.
 
 - **Shell execution (`child_process`)**: Akaire spawns the selected Claude Code or Codex CLI and, for a vault-owned custom configuration, the `textlint` CLI. No shell is involved. The note body is passed through stdin rather than interpolated into a command.
-- **Direct filesystem access (`fs`)**: Akaire uses the Node.js filesystem API to locate installed CLI executables on `PATH`, detect project-local `.textlintrc(.json)` files, and read the current note for the bundled textlint fallback. The configuration files and note are limited to the vault tree, while executable candidates can be outside the vault. Akaire does not write files through the Node.js filesystem API; per-note anchor state and inherited `.editor.md` files are handled through the Obsidian vault adapter.
+- **Direct filesystem access (`fs`)**: Akaire uses the Node.js filesystem API to locate installed CLI executables on `PATH`, detect project-local `.textlintrc(.json)` files, read their rule names to suggest an install command when the `textlint` CLI is missing, and read the current note for the bundled textlint fallback. The configuration files and note are limited to the vault tree, while executable candidates can be outside the vault. Akaire does not write files through the Node.js filesystem API; per-note anchor state and inherited `.editor.md` files are handled through the Obsidian vault adapter.
 
 ## Development
 

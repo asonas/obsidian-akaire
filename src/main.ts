@@ -275,6 +275,8 @@ export default class EditorPlugin extends Plugin {
     log('info', 'textlint probe result', probe);
     if (!probe.available) {
       sidebarView?.setBanner(`textlint が見つかりません — ${probe.reason}`);
+    } else if (probe.installCommand) {
+      sidebarView?.showTextlintInstallNotice(probe.installCommand);
     } else {
       sidebarView?.setBanner(null);
     }

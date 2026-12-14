@@ -1,8 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { TextlintResult, TextlintMessage } from '../types';
 import { log } from '../util/logger';
+import { buildTextlintInstallCommand } from './textlintInstallCommand';
 
 export type SpawnFn = (
   cmd: string,
@@ -28,6 +29,15 @@ function findUpwardTextlintrc(start: string): string | null {
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;
+  }
+}
+
+function readConfigText(configPath: string | null): string | null {
+  if (!configPath || configPath.endsWith('.js')) return null;
+  try {
+    return readFileSync(configPath, 'utf8');
+  } catch {
+    return null;
   }
 }
 
@@ -81,7 +91,10 @@ export class TextlintRunner {
         spawnFailed = true;
         log('error', 'TextlintRunner spawn error', { binary: this.opts.binary, error: e.message });
         if (this.opts.fallback) {
-          void this.opts.fallback.lint(filePath).then(resolve, (fallbackError: Error) => {
+          const installCommand = buildTextlintInstallCommand(readConfigText(upwardConfig));
+          void this.opts.fallback.lint(filePath).then((result) => {
+            resolve(result.available ? { ...result, installCommand } : result);
+          }, (fallbackError: Error) => {
             resolve({ available: false, reason: `built-in textlint error: ${fallbackError.message}` });
           });
         } else {

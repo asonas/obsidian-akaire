@@ -39,7 +39,7 @@ describe('TextlintRunner', () => {
   it('uses the fallback when the textlint binary cannot be spawned', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'akaire-textlint-enoent-'));
     try {
-      writeFileSync(path.join(dir, '.textlintrc.json'), '{"rules":{}}');
+      writeFileSync(path.join(dir, '.textlintrc.json'), '{"rules":{"preset-ja-spacing":true}}');
       const runner = new TextlintRunner({
         binary: 'akaire-nonexistent-textlint',
         spawn: nodeSpawn,
@@ -50,7 +50,11 @@ describe('TextlintRunner', () => {
         },
       });
       const result = await runner.lint(path.join(dir, 'note.md'));
-      expect(result).toEqual({ available: true, messages: [] });
+      expect(result).toEqual({
+        available: true,
+        messages: [],
+        installCommand: 'npm install -g textlint textlint-rule-preset-ja-spacing',
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -283,6 +283,16 @@ export class SidebarView extends ItemView {
     });
   }
 
+  showTextlintInstallNotice(installCommand: string): void {
+    this.setPhase('idle');
+    this.setStateBlock({
+      kind: 'notice',
+      title: '内蔵ルールでチェックしています',
+      body: 'textlint が見つからないため、.textlintrc の代わりに内蔵ルールを使っています。.textlintrc を使うには、ターミナルで次のコマンドを実行し、Akaire を再読み込みしてください。',
+      command: installCommand,
+    });
+  }
+
   setPhase(phase: SidebarPhase, label?: string): void {
     if (!this.elPhase) return;
     const labelByPhase: Record<SidebarPhase, string> = {
@@ -311,10 +321,11 @@ export class SidebarView extends ItemView {
   }
 
   private setStateBlock(opts: {
-    kind: 'empty' | 'reviewing' | 'error';
+    kind: 'empty' | 'reviewing' | 'error' | 'notice';
     title: string;
     body: string;
     hint?: string;
+    command?: string;
   }): void {
     if (!this.elState) return;
     this.elState.empty();
@@ -322,6 +333,18 @@ export class SidebarView extends ItemView {
     this.elState.removeClass('akaire-hidden');
     this.elState.createEl('p', { cls: 'akaire-state__title', text: opts.title });
     this.elState.createEl('p', { cls: 'akaire-state__body', text: opts.body });
+    if (opts.command) {
+      const command = opts.command;
+      const row = this.elState.createDiv({ cls: 'akaire-state__command' });
+      row.createEl('code', { text: command });
+      const copy = row.createEl('button', { text: 'コピー', attr: { type: 'button' } });
+      copy.addEventListener('click', () => {
+        void navigator.clipboard.writeText(command).then(
+          () => { copy.setText('コピーしました'); },
+          () => { copy.setText('コピーできませんでした'); },
+        );
+      });
+    }
     if (opts.hint) {
       this.elState.createEl('p', { cls: 'akaire-state__hint', text: opts.hint });
     }
