@@ -27,7 +27,6 @@ export class SidebarView extends ItemView {
   private currentEditorView: EditorView | null = null;
   private actions: SidebarActions | null = null;
 
-  private elPhase!: HTMLElement;
   private elMeta!: HTMLElement;
   private elActions!: HTMLElement;
   private elState!: HTMLElement;
@@ -58,17 +57,6 @@ export class SidebarView extends ItemView {
     root.empty();
     const wrap = root.createDiv({ cls: 'akaire-root' });
 
-    // ---- header
-    const header = wrap.createDiv({ cls: 'akaire-header' });
-    const title = header.createDiv({ cls: 'akaire-title' });
-    title.createSpan({ cls: 'akaire-title__kanji', text: '赤入れ' });
-    title.createSpan({ cls: 'akaire-title__roma', text: 'Akaire' });
-    this.elPhase = header.createSpan({
-      cls: 'akaire-phase',
-      text: '待機',
-      attr: { 'data-phase': 'idle' },
-    });
-
     // ---- meta line (file, last-reviewed)
     this.elMeta = wrap.createDiv({ cls: 'akaire-meta' });
 
@@ -76,7 +64,7 @@ export class SidebarView extends ItemView {
     this.elActions = wrap.createDiv({ cls: 'akaire-actions' });
     this.elActions.createEl('button', {
       text: '全文をレビュー',
-      cls: 'is-primary',
+      cls: 'mod-cta',
       attr: { type: 'button', 'data-action': 'review-full' },
     });
     this.elActions.createEl('button', {
@@ -90,29 +78,21 @@ export class SidebarView extends ItemView {
     // ---- comments section
     this.elSection = wrap.createDiv();
     const head = this.elSection.createDiv({ cls: 'akaire-section-head' });
-    head.createEl('h4', {
+    head.createSpan({
       cls: 'akaire-section-head__title',
+      attr: { id: 'akaire-section-count' },
       text: '指摘',
     });
-    head.createSpan({
-      cls: 'akaire-section-head__count',
-      attr: { id: 'akaire-section-count' },
-      text: '— 件',
-    });
-    this.elLegend = this.elSection.createDiv({ cls: 'akaire-legend' });
+    this.elLegend = head.createSpan({ cls: 'akaire-legend' });
     this.elCards = this.elSection.createDiv({ cls: 'akaire-cards' });
     this.elSection.addClass('akaire-hidden');
 
     // ---- chat
     const chat = wrap.createDiv({ cls: 'akaire-chat' });
     const chatHead = chat.createDiv({ cls: 'akaire-chat__head' });
-    chatHead.createEl('h4', {
+    chatHead.createSpan({
       cls: 'akaire-chat__title',
-      text: '編集者と対話する',
-    });
-    chatHead.createEl('p', {
-      cls: 'akaire-chat__sub',
-      text: 'レビュー結果について追問できます。同じ会話セッションが続きます。',
+      text: 'レビューについて質問する',
     });
 
     this.elChatHints = chat.createDiv({ cls: 'akaire-chat__hints' });
@@ -134,7 +114,7 @@ export class SidebarView extends ItemView {
 
     this.elChatLocked = chat.createEl('p', {
       cls: 'akaire-chat__locked',
-      text: '— レビュー実行後に対話できます',
+      text: 'レビューを実行すると、結果について質問できます。',
     });
 
     const form = chat.createDiv({ cls: 'akaire-chat__form' });
@@ -143,14 +123,14 @@ export class SidebarView extends ItemView {
       attr: { placeholder: '例: もっと厳しく見て', rows: '3' },
     });
     this.elChatSend = form.createEl('button', {
-      cls: 'akaire-chat__send',
-      text: '送る',
+      cls: 'akaire-chat__send mod-cta',
+      text: '送信',
       attr: { type: 'button' },
     });
 
     chat.createDiv({
       cls: 'akaire-chat__shortcut',
-      text: '⌘ + Enter で送信',
+      text: '⌘/Ctrl + Enter で送信',
     });
 
     this.attachChatHandler();
@@ -233,7 +213,7 @@ export class SidebarView extends ItemView {
     this.elSection.removeClass('akaire-hidden');
 
     const countEl = this.containerEl.querySelector('#akaire-section-count');
-    if (countEl) countEl.setText(`${comments.length} 件`);
+    if (countEl) countEl.setText(`指摘 ${comments.length}件`);
 
     this.renderLegend(comments.map((c) => c.comment.severity));
 
@@ -258,14 +238,10 @@ export class SidebarView extends ItemView {
       { key: 'info', label: '補足' },
     ];
 
-    for (const it of items) {
-      const wrap = this.elLegend.createSpan({
-        cls: `akaire-legend__item${counts[it.key] === 0 ? ' is-zero' : ''}`,
-      });
-      wrap.createSpan({ cls: `akaire-legend__bar akaire-legend__bar--${it.key}` });
-      wrap.createSpan({ cls: 'akaire-legend__label', text: it.label });
-      wrap.createSpan({ cls: 'akaire-legend__count', text: String(counts[it.key]) });
-    }
+    this.elLegend.setText(items
+      .filter((it) => counts[it.key] > 0)
+      .map((it) => `${it.label} ${counts[it.key]}`)
+      .join('、'));
   }
 
   /** legacy banner API — routes errors to the state block */
@@ -293,22 +269,12 @@ export class SidebarView extends ItemView {
     });
   }
 
-  setPhase(phase: SidebarPhase, label?: string): void {
-    if (!this.elPhase) return;
-    const labelByPhase: Record<SidebarPhase, string> = {
-      idle: '待機',
-      reviewing: '校正中',
-      reviewed: '完了',
-      error: 'エラー',
-    };
-    this.elPhase.setAttribute('data-phase', phase);
-    this.elPhase.setText(label ?? labelByPhase[phase]);
-
+  setPhase(phase: SidebarPhase): void {
     if (phase === 'reviewing') {
       this.setStateBlock({
         kind: 'reviewing',
-        title: 'LLMが原稿を読んでいます',
-        body: '完了まで通常10〜60秒ほどかかります。長文の場合はそれ以上かかることがあります。',
+        title: 'レビュー中…',
+        body: '通常10〜60秒ほどかかります。長い原稿ではそれ以上かかることがあります。',
       });
       this.elActions
         ?.querySelectorAll('button')
@@ -362,45 +328,20 @@ export class SidebarView extends ItemView {
     this.setStateBlock({
       kind: 'empty',
       title: 'ノートを開いてください',
-      body: 'Markdownノートをアクティブにすると、ここから「全文をレビュー」または「差分のみ」をすぐに実行できます。',
-      hint: 'コマンドパレット: Akaire: Review whole note',
+      body: 'Markdown ノートを開くと、ここからレビューを実行できます。コマンドパレットの「Akaire: Review whole note」からも実行できます。',
     });
   }
 
   private updateMeta(reviewedAt?: Date): void {
     if (!this.elMeta) return;
     this.elMeta.empty();
-    if (!this.currentSession) {
-      this.elMeta.createSpan({
-        cls: 'akaire-meta__label',
-        text: '対象 :',
-      });
-      this.elMeta.createSpan({
-        cls: 'akaire-meta__file',
-        text: '—',
-      });
-      return;
-    }
+    this.elMeta.toggleClass('akaire-hidden', !this.currentSession);
+    if (!this.currentSession) return;
     const path = this.currentSession.notePath;
     const baseName = path.split('/').pop() ?? path;
-    this.elMeta.createSpan({
-      cls: 'akaire-meta__label',
-      text: '対象 :',
-    });
-    this.elMeta.createSpan({
-      cls: 'akaire-meta__file',
-      text: baseName,
-    });
+    this.elMeta.createSpan({ cls: 'akaire-meta__file', text: baseName });
     if (reviewedAt) {
-      this.elMeta.createSpan({ cls: 'akaire-meta__sep', text: '·' });
-      this.elMeta.createSpan({
-        cls: 'akaire-meta__label',
-        text: '最終レビュー',
-      });
-      this.elMeta.createSpan({
-        cls: 'akaire-meta__time',
-        text: formatTime(reviewedAt),
-      });
+      this.elMeta.createSpan({ text: `${formatTime(reviewedAt)} にレビュー` });
     }
   }
 

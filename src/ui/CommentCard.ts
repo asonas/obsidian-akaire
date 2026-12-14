@@ -25,21 +25,16 @@ export function renderCommentCard(
     attr: { 'data-severity': comment.severity },
   });
 
-  card.createSpan({
-    cls: 'akaire-card__num',
-    text: formatIndex(index),
+  const head = card.createDiv({ cls: 'akaire-card__head' });
+  head.createSpan({
+    cls: 'akaire-card__sev',
+    text: `${index}. ${SEVERITY_LABEL[comment.severity] ?? comment.severity}`,
   });
-
   if (stale) {
-    card.createSpan({ cls: 'akaire-card__stale', text: '無効' });
+    head.createSpan({ cls: 'akaire-card__stale', text: '該当箇所が見つかりません' });
   }
 
-  card.createSpan({
-    cls: 'akaire-card__sev',
-    text: SEVERITY_LABEL[comment.severity] ?? comment.severity,
-  });
-
-  card.createEl('p', {
+  card.createEl('blockquote', {
     cls: 'akaire-card__quote',
     text: comment.quote,
   });
@@ -63,7 +58,7 @@ export function renderCommentCard(
   if (comment.suggestion) {
     const apply = buttons.createEl('button', {
       text: '適用',
-      cls: 'is-primary',
+      cls: 'mod-cta',
       attr: { type: 'button', title: '修正案を本文に反映する' },
     });
     apply.addEventListener('click', () => cb.onApply(comment.id));
@@ -93,10 +88,4 @@ export function renderCommentCard(
   close.addEventListener('click', () => cb.onClose(comment.id));
 
   return card;
-}
-
-function formatIndex(i: number): string {
-  // ① ② … ⑳ にしたいが、20以降はただの数字にフォールバック
-  const circled = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
-  return i >= 1 && i <= 20 ? circled[i - 1] : String(i);
 }
