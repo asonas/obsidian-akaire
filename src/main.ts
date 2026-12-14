@@ -5,7 +5,6 @@ import {
   WorkspaceLeaf,
   Editor,
   FileSystemAdapter,
-  normalizePath,
   requestUrl,
 } from 'obsidian';
 import { spawn } from 'node:child_process';
@@ -268,7 +267,8 @@ export default class EditorPlugin extends Plugin {
     sidebarView?.bind?.(this.session, cm);
 
     // textlintの可用性を確認しバナー表示
-    const absoluteFilePath = normalizePath(`${this.getVaultRoot()}/${targetFile.path}`);
+    // normalizePath は vault 内の相対パス用で先頭の / を落とすため、絶対パスには使わない
+    const absoluteFilePath = `${this.getVaultRoot()}/${targetFile.path}`;
     log('info', 'onLeafChange probing textlint', { filePath: targetFile.path, absoluteFilePath });
     const probe = await this.textlint.lint(absoluteFilePath);
     if (myGen !== this.leafGen) return;
