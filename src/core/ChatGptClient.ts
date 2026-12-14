@@ -61,8 +61,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function plain(text: string, max: number): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+  return text.replace(/\p{Cc}/gu, ' ').trim().slice(0, max);
 }
 
 /** Only the server's own message is surfaced, never the raw body. */
