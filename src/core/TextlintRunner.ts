@@ -18,14 +18,15 @@ const TEXTLINTRC_NAMES = [
   '.textlintrc.yaml',
 ];
 
-function findUpwardTextlintrc(start: string): boolean {
+function findUpwardTextlintrc(start: string): string | null {
   let dir = start;
   while (true) {
     for (const name of TEXTLINTRC_NAMES) {
-      if (existsSync(join(dir, name))) return true;
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) return candidate;
     }
     const parent = dirname(dir);
-    if (parent === dir) return false;
+    if (parent === dir) return null;
     dir = parent;
   }
 }
@@ -46,7 +47,8 @@ export class TextlintRunner {
   async lint(filePath: string): Promise<TextlintResult> {
     // textlint は CWD から `.textlintrc` を探すので、ファイルのあるディレクトリを cwd にする
     const cwd = isAbsolute(filePath) ? dirname(filePath) : undefined;
-    const hasUpwardConfig = !!cwd && findUpwardTextlintrc(cwd);
+    const upwardConfig = cwd ? findUpwardTextlintrc(cwd) : null;
+    const hasUpwardConfig = upwardConfig !== null;
     if (cwd && !hasUpwardConfig && this.opts.fallback) {
       return this.opts.fallback.lint(filePath);
     }
