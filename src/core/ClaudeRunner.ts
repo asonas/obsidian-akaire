@@ -2,9 +2,13 @@ import type { ChildProcess } from 'node:child_process';
 import type { ReviewComment } from '../types';
 import { log } from '../util/logger';
 import { extractJsonObject } from '../util/extractJsonObject';
-import type { ChatArgs, ReviewArgs, ReviewResult } from './ReviewRunner';
+import type {
+  ChatArgs, ReviewArgs, ReviewResult, StartChatArgs, StartChatResult,
+} from './ReviewRunner';
 
-export type { ChatArgs, KeepAsIsItem, ReviewArgs, ReviewResult } from './ReviewRunner';
+export type {
+  ChatArgs, KeepAsIsItem, ReviewArgs, ReviewResult, StartChatArgs, StartChatResult,
+} from './ReviewRunner';
 
 export type SpawnFn = (
   cmd: string,
@@ -97,6 +101,23 @@ export function buildReviewUserPrompt(args: ReviewArgs): string {
   ].join('\n') + findings + kept;
 }
 
+// 最初の質問は本文と一緒に1通目のユーザー発話として渡す。続きは chat() が
+// --resume だけで再開し、システムプロンプトを渡し直さないので、本文は
+// システムプロンプトではなく会話履歴の側に置く。
+export function buildStartChatUserPrompt(args: Pick<StartChatArgs, 'text' | 'message'>): string {
+  return [
+    '次のノート本文を読んだうえで、続く質問に答えてください。以降のやり取りでもこの本文を前提にしてください。',
+    '',
+    '<text>',
+    args.text,
+    '</text>',
+    '',
+    '<question>',
+    args.message,
+    '</question>',
+  ].join('\n');
+}
+
 export class ClaudeRunner {
   constructor(private opts: ClaudeRunnerOpts) {}
 
@@ -131,6 +152,14 @@ export class ClaudeRunner {
     };
   }
 
+  async startChat(args: StartChatArgs): Promise<StartChatResult> {
+    const argv = this.buildStartChatArgs(args);
+    const { stdout, sessionId } = await this.run(
+      argv, buildStartChatUserPrompt(args), args.vaultDir, args.signal,
+    );
+    return { reply: this.parseClaudeJson(stdout).result, newSessionId: sessionId };
+  }
+
   async chat(args: ChatArgs): Promise<{ reply: string }> {
     const argv = this.buildChatArgs(args);
     const { stdout } = await this.run(argv, args.message, args.vaultDir, args.signal);
@@ -162,6 +191,21 @@ export class ClaudeRunner {
     }
     if (args.sessionId) {
       a.push('--resume', args.sessionId);
+    }
+    return a;
+  }
+
+  // 続きの質問は chat() が --add-dir 付きで再開するので、最初の1通目も
+  // 同じ構えにする（ツール無効化は校正専用の最適化なので持ち込まない）。
+  private buildStartChatArgs(args: StartChatArgs): string[] {
+    const a: string[] = [
+      '-p',
+      '--output-format', 'json',
+      '--add-dir', args.vaultDir,
+      '--append-system-prompt', args.systemPrompt,
+    ];
+    if (this.opts.model) {
+      a.push('--model', this.opts.model);
     }
     return a;
   }

@@ -131,7 +131,7 @@ export class SidebarView extends ItemView {
 
     this.elChatLocked = chat.createEl('p', {
       cls: 'akaire-chat__locked',
-      text: 'レビューを実行すると、本文やレビュー結果について質問できます。',
+      text: 'ノートを開くと、本文について質問できます。',
     });
 
     const form = chat.createDiv({ cls: 'akaire-chat__form' });
@@ -371,10 +371,11 @@ export class SidebarView extends ItemView {
 
   private updateChatLockUI(): void {
     if (!this.elChatInput) return;
-    const hasSession = !!this.currentSession?.sessionId;
-    this.elChatInput.disabled = !hasSession;
-    this.elChatSend.disabled = !hasSession;
-    this.elChatLocked.toggleClass('akaire-hidden', hasSession);
+    // 質問はレビュー前でも送れる。ノートに結び付いていれば足りる。
+    const hasNote = this.currentSession !== null;
+    this.elChatInput.disabled = !hasNote;
+    this.elChatSend.disabled = !hasNote;
+    this.elChatLocked.toggleClass('akaire-hidden', hasNote);
   }
 
   private wireActions(): void {
@@ -416,7 +417,6 @@ export class SidebarView extends ItemView {
 
     const send = async () => {
       if (!this.currentSession || !this.elChatInput.value) return;
-      if (!this.currentSession.sessionId) return;
       const msg = this.elChatInput.value;
       this.appendChatMsg('user', msg);
       this.elChatInput.value = '';

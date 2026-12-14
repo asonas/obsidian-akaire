@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { requestUrl } from 'obsidian';
 import type { ReviewComment } from '../types';
 import { extractJsonObject } from '../util/extractJsonObject';
-import { buildReviewUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
-import type { ChatArgs, ReviewArgs, ReviewResult } from './ReviewRunner';
+import { buildReviewUserPrompt, buildStartChatUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
+import {
+  ConversationGoneError,
+  type ChatArgs, type ReviewArgs, type ReviewResult, type StartChatArgs, type StartChatResult,
+} from './ReviewRunner';
 import { OllamaClient, parseHttpHeaders } from './OllamaClient';
 
 type OllamaMessage = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -31,9 +34,20 @@ export class OllamaRunner {
     };
   }
 
+  async startChat(args: StartChatArgs): Promise<StartChatResult> {
+    const messages: OllamaMessage[] = [
+      { role: 'system', content: args.systemPrompt },
+      { role: 'user', content: buildStartChatUserPrompt(args) },
+    ];
+    const reply = await this.request(messages, undefined, args.signal);
+    const sessionId = randomUUID();
+    this.sessions.set(sessionId, [...messages, { role: 'assistant', content: reply }]);
+    return { reply, newSessionId: sessionId };
+  }
+
   async chat(args: ChatArgs): Promise<{ reply: string }> {
     const messages = this.sessions.get(args.sessionId);
-    if (!messages) throw new Error('Ollama conversation is no longer available; run review again');
+    if (!messages) throw new ConversationGoneError('Ollama conversation is no longer available; run review again');
     messages.push({ role: 'user', content: args.message });
     const reply = await this.request(messages, undefined, args.signal);
     messages.push({ role: 'assistant', content: reply });

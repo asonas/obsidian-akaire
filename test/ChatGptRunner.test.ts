@@ -3,6 +3,7 @@ import type { RequestFn, TokenSource } from '../src/core/ChatGptAuth';
 import { ChatGptClient, type ChatGptRespondArgs, type ChatGptResponder } from '../src/core/ChatGptClient';
 import { ChatGptRunner } from '../src/core/ChatGptRunner';
 import { REVIEW_SCHEMA } from '../src/core/ClaudeRunner';
+import { ConversationGoneError } from '../src/core/ReviewRunner';
 
 const REVIEW_JSON = JSON.stringify({
   comments: [{
@@ -125,8 +126,45 @@ describe('ChatGptRunner.chat', () => {
 
   it('asks for a new review when the conversation is gone', async () => {
     const { client } = fakeResponder([]);
-    await expect(new ChatGptRunner({ client, model: 'm' }).chat({ message: 'q', sessionId: 'missing', vaultDir: '/v' }))
-      .rejects.toThrow('run review again');
+    const gone = new ChatGptRunner({ client, model: 'm' }).chat({ message: 'q', sessionId: 'missing', vaultDir: '/v' });
+
+    await expect(gone).rejects.toThrow('run review again');
+    // ReviewSession keys its "start a new conversation" fallback on this type.
+    await expect(gone).rejects.toBeInstanceOf(ConversationGoneError);
+  });
+});
+
+describe('ChatGptRunner.startChat', () => {
+  it('opens a conversation with the note text, then chat() continues it with the returned id', async () => {
+    const { client, calls } = fakeResponder(['first answer', 'second answer']);
+    const runner = new ChatGptRunner({ client, model: 'gpt-6.3-astra' });
+
+    const started = await runner.startChat({
+      text: 'レビュー前のノート本文',
+      systemPrompt: 'ノートの編集者として答える',
+      message: '結論は何ですか？',
+      vaultDir: '/vault',
+    });
+    await expect(runner.chat({ message: 'もう少し詳しく', sessionId: started.newSessionId, vaultDir: '/vault' }))
+      .resolves.toEqual({ reply: 'second answer' });
+
+    expect(started.reply).toBe('first answer');
+    expect(started.newSessionId).toBeTruthy();
+    // Instructions carry the system prompt (no system role), and no review schema is requested.
+    expect(calls[0].model).toBe('gpt-6.3-astra');
+    expect(calls[0].instructions).toBe('ノートの編集者として答える');
+    expect(calls[0].format).toBeUndefined();
+    expect(calls[0].input).toHaveLength(1);
+    expect(calls[0].input[0].role).toBe('user');
+    expect(calls[0].input[0].content).toContain('レビュー前のノート本文');
+    expect(calls[0].input[0].content).toContain('結論は何ですか？');
+    // The follow-up resends the first turn, since nothing is stored server-side.
+    expect(calls[1].instructions).toBe('ノートの編集者として答える');
+    expect(calls[1].input).toEqual([
+      calls[0].input[0],
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'もう少し詳しく' },
+    ]);
   });
 });
 
@@ -162,6 +200,38 @@ describe('ChatGptRunner through ChatGptClient', () => {
     }
     expect(bodies[0]).toHaveProperty('text');
     expect(bodies[1]).not.toHaveProperty('text');
+    expect((bodies[1].input as unknown[]).length).toBe(3);
+  });
+
+  it('sends a first chat turn without the review schema and without server-side state', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const done = (text: string) =>
+      `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: text })}\n\n`
+      + `data: ${JSON.stringify({ type: 'response.completed', response: {} })}\n\n`;
+    const replies = [done('first'), done('second')];
+    const request: RequestFn = (req) => {
+      bodies.push(JSON.parse(req.body ?? '{}') as Record<string, unknown>);
+      return Promise.resolve({ status: 200, text: replies.shift() ?? '' });
+    };
+    const tokens: TokenSource = {
+      getAccessToken: () => Promise.resolve('t'),
+      refreshAfterUnauthorized: () => Promise.resolve('t'),
+      discardRejectedSession: () => undefined,
+    };
+    const runner = new ChatGptRunner({ client: new ChatGptClient({ request, tokens }), model: 'm' });
+
+    const { newSessionId } = await runner.startChat({
+      text: '本文', systemPrompt: 'sys', message: 'q', vaultDir: '/v',
+    });
+    await runner.chat({ message: 'q2', sessionId: newSessionId, vaultDir: '/v' });
+
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(Object.keys(body).sort()).toEqual(['input', 'instructions', 'model', 'store', 'stream']);
+      expect(body.store).toBe(false);
+      expect(body.instructions).toBe('sys');
+    }
+    expect((bodies[0].input as unknown[]).length).toBe(1);
     expect((bodies[1].input as unknown[]).length).toBe(3);
   });
 });

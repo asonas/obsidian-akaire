@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { ReviewComment } from '../types';
 import { extractJsonObject } from '../util/extractJsonObject';
-import { buildReviewUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
+import { buildReviewUserPrompt, buildStartChatUserPrompt, REVIEW_SCHEMA } from './ClaudeRunner';
 import { ChatGptError } from './ChatGptError';
 import type { ChatGptInputMessage, ChatGptResponder } from './ChatGptClient';
-import type { ChatArgs, ReviewArgs, ReviewResult, ReviewRunner } from './ReviewRunner';
+import {
+  ConversationGoneError,
+  type ChatArgs, type ReviewArgs, type ReviewResult, type ReviewRunner,
+  type StartChatArgs, type StartChatResult,
+} from './ReviewRunner';
 
 type Conversation = { instructions: string; input: ChatGptInputMessage[] };
 
@@ -36,9 +40,20 @@ export class ChatGptRunner implements ReviewRunner {
     };
   }
 
+  async startChat(args: StartChatArgs): Promise<StartChatResult> {
+    const input: ChatGptInputMessage[] = [{ role: 'user', content: buildStartChatUserPrompt(args) }];
+    const reply = await this.request(args.systemPrompt, input, undefined, args.signal);
+    const sessionId = randomUUID();
+    this.sessions.set(sessionId, {
+      instructions: args.systemPrompt,
+      input: [...input, { role: 'assistant', content: reply }],
+    });
+    return { reply, newSessionId: sessionId };
+  }
+
   async chat(args: ChatArgs): Promise<{ reply: string }> {
     const conversation = this.sessions.get(args.sessionId);
-    if (!conversation) throw new Error('ChatGPT conversation is no longer available; run review again');
+    if (!conversation) throw new ConversationGoneError('ChatGPT conversation is no longer available; run review again');
     // Responses are stateless (store: false), so every turn resends the history.
     // It is only extended after a successful reply, so a failed turn can be retried.
     const user: ChatGptInputMessage = { role: 'user', content: args.message };

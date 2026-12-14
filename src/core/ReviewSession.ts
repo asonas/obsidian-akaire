@@ -2,7 +2,7 @@ import type { ReviewComment, PersistedAnchor, ChatMessage, AnchorStatus } from '
 import { findAnchor } from '../editor/anchorMatcher';
 import { splitParagraphs, paragraphHash, diffParagraphs } from '../util/paragraphHash';
 import { log } from '../util/logger';
-import type { ReviewRunner } from './ReviewRunner';
+import { ConversationGoneError, type ReviewRunner, type StartChatResult } from './ReviewRunner';
 import type { TextlintRunner } from './TextlintRunner';
 import type { PromptResolver } from './PromptResolver';
 
@@ -27,6 +27,22 @@ export interface ReviewSessionOpts {
   textlint: Pick<TextlintRunner, 'lint'>;
   promptResolver: Pick<PromptResolver, 'resolvePrompt'>;
   vaultDir: string;
+  // 質問から始まったセッションのIDを、リロード後も引き継げる場所（ノートの
+  // frontmatter）へ保存する。レビュー経由のIDは呼び出し側（main.ts）が保存する。
+  saveSessionId?: (sessionId: string) => Promise<void>;
+}
+
+const CHAT_SYSTEM_PROMPT = [
+  'あなたはこのノートの編集者です。ユーザーが開いているノートの本文について、質問に答えてください。',
+  '本文に基づいて具体的に答え、本文に書かれていないことは推測だと分かるように伝えてください。',
+  '指摘のJSONではなく、読みやすい文章で答えてください。',
+].join('\n');
+
+// 校正用に解決した編集方針（.editor.md や editor_prompt）がある場合は、
+// 質問への答えでも同じ前提を使えるよう後ろに足す。
+export function buildChatSystemPrompt(editorPrompt: string): string {
+  const prompt = editorPrompt.trim();
+  return prompt ? `${CHAT_SYSTEM_PROMPT}\n\n${prompt}` : CHAT_SYSTEM_PROMPT;
 }
 
 interface ActiveAnchor {
@@ -209,17 +225,9 @@ export class ReviewSession {
   }
 
   async sendChatMessage(message: string, signal?: AbortSignal): Promise<string> {
-    if (!this.sessionId) {
-      throw new Error('no session yet — run review first');
-    }
     this.chatLog.push({ kind: 'user', text: message, ts: Date.now() });
     try {
-      const result = await this.opts.runner.chat({
-        message,
-        sessionId: this.sessionId,
-        vaultDir: this.opts.vaultDir,
-        signal,
-      });
+      const result = await this.ask(message, signal);
       this.chatLog.push({ kind: 'ai', text: result.reply, ts: Date.now() });
       await this.persist();
       return result.reply;
@@ -228,6 +236,49 @@ export class ReviewSession {
       await this.persist();
       throw e;
     }
+  }
+
+  private async ask(message: string, signal?: AbortSignal): Promise<{ reply: string }> {
+    if (this.sessionId) {
+      try {
+        return await this.opts.runner.chat({
+          message,
+          sessionId: this.sessionId,
+          vaultDir: this.opts.vaultDir,
+          signal,
+        });
+      } catch (e) {
+        if (!(e instanceof ConversationGoneError)) throw e;
+        // リロードなどで runner が会話を忘れた。frontmatter の古い ID を捨てて、
+        // 本文つきで会話を開き直す（先に null にしないと新しい ID を採用できない）。
+        log('info', 'chat session is gone, starting a new one', { error: e.message });
+        this.sessionId = null;
+      }
+    }
+    return this.startChat(message, signal);
+  }
+
+  // 会話がまだ無いときの質問。本文を1通目に載せた会話を新しく開き、続きの質問が
+  // chat() で再開できるようそのIDを保持する。
+  private async startChat(message: string, signal?: AbortSignal): Promise<StartChatResult> {
+    const { systemPrompt } = await this.opts.promptResolver.resolvePrompt(this.opts.notePath);
+    const result = await this.opts.runner.startChat({
+      text: this.opts.editor.getText(),
+      systemPrompt: buildChatSystemPrompt(systemPrompt),
+      message,
+      vaultDir: this.opts.vaultDir,
+      signal,
+    });
+    // 返答を待つ間にレビューが完了していたら、そちらのセッションを守る。
+    if (this.sessionId !== null) return result;
+    this.sessionId = result.newSessionId;
+    try {
+      await this.opts.saveSessionId?.(result.newSessionId);
+    } catch (e) {
+      // 返答はもう得られている。保存の失敗で答えを捨てない。
+      log('warn', 'saveSessionId failed', { error: (e as Error).message });
+    }
+    return result;
   }
 
   private dropUnresolvedAnchors(): void {

@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { ClaudeRunner, buildReviewUserPrompt, REVIEW_SCHEMA } from '../src/core/ClaudeRunner';
+import {
+  ClaudeRunner, buildReviewUserPrompt, buildStartChatUserPrompt, REVIEW_SCHEMA,
+} from '../src/core/ClaudeRunner';
 import { spawn as nodeSpawn } from 'node:child_process';
+import { recordingSpawn, type SpawnCall } from './recordingSpawn';
 import { readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -271,5 +274,75 @@ describe('ClaudeRunner.review timeout', () => {
         vaultDir: '/tmp',
       })
     ).rejects.toThrow(/timeout/);
+  });
+});
+
+describe('buildStartChatUserPrompt', () => {
+  it('puts the note text ahead of the question so the first turn carries the whole context', () => {
+    const prompt = buildStartChatUserPrompt({ text: 'ノート本文です', message: '結論は何ですか？' });
+
+    expect(prompt).toContain('<text>\nノート本文です\n</text>');
+    expect(prompt).toContain('<question>\n結論は何ですか？\n</question>');
+    expect(prompt.indexOf('ノート本文です')).toBeLessThan(prompt.indexOf('結論は何ですか？'));
+  });
+});
+
+describe('ClaudeRunner.startChat', () => {
+  it('opens a fresh session with the note text, then chat() resumes the returned id', async () => {
+    const calls: SpawnCall[] = [];
+    const runner = new ClaudeRunner({
+      claudeBinary: FAKE_CHAT,
+      spawn: recordingSpawn(calls) as typeof nodeSpawn,
+      timeoutMs: 5000,
+    });
+
+    const started = await runner.startChat({
+      text: 'レビュー前のノート本文',
+      systemPrompt: 'ノートの編集者として答える',
+      message: '結論は何ですか？',
+      vaultDir: '/tmp',
+    });
+    const followUp = await runner.chat({
+      message: 'もう少し詳しく',
+      sessionId: started.newSessionId,
+      vaultDir: '/tmp',
+    });
+
+    expect(started.newSessionId).toBe('fake-session-123');
+    expect(started.reply).toContain('固い表現');
+    expect(followUp.reply).toContain('固い表現');
+
+    // The first turn is a new conversation that already contains the note.
+    expect(calls[0].args).not.toContain('--resume');
+    expect(calls[0].args[calls[0].args.indexOf('--append-system-prompt') + 1]).toBe('ノートの編集者として答える');
+    expect(calls[0].stdin).toContain('レビュー前のノート本文');
+    expect(calls[0].stdin).toContain('結論は何ですか？');
+    // The follow-up resumes exactly the session the first turn reported.
+    expect(calls[1].args[calls[1].args.indexOf('--resume') + 1]).toBe('fake-session-123');
+    expect(calls[1].stdin).toBe('もう少し詳しく');
+  });
+
+  it('does not disable tools, so the first turn matches how chat() runs', async () => {
+    const calls: SpawnCall[] = [];
+    const runner = new ClaudeRunner({
+      claudeBinary: FAKE_CHAT,
+      spawn: recordingSpawn(calls) as typeof nodeSpawn,
+      timeoutMs: 5000,
+      model: 'sonnet',
+    });
+
+    await runner.startChat({ text: 't', systemPrompt: 's', message: 'm', vaultDir: '/tmp' });
+
+    expect(calls[0].args).not.toContain('--disallowed-tools');
+    expect(calls[0].args[calls[0].args.indexOf('--add-dir') + 1]).toBe('/tmp');
+    expect(calls[0].args[calls[0].args.indexOf('--model') + 1]).toBe('sonnet');
+  });
+
+  it('throws ClaudeRunError on non-zero exit', async () => {
+    const runner = new ClaudeRunner({ claudeBinary: FAKE_ERR, spawn: nodeSpawn, timeoutMs: 5000 });
+
+    await expect(
+      runner.startChat({ text: 't', systemPrompt: 's', message: 'm', vaultDir: '/tmp' }),
+    ).rejects.toThrow(/exit 1/);
   });
 });

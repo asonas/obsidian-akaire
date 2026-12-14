@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ReviewSession, EditorBridge } from '../src/core/ReviewSession';
+import { ReviewSession, EditorBridge, buildChatSystemPrompt } from '../src/core/ReviewSession';
+import { ConversationGoneError } from '../src/core/ReviewRunner';
 import type { PersistedAnchor, ReviewComment } from '../src/types';
 
 function makeEditorBridge(initial: string): EditorBridge & { text: string } {
@@ -698,5 +699,195 @@ describe('ReviewSession.applyComment stale guard', () => {
     session.applyComment('c1');
 
     expect(editor.text).toBe('まったく違う文章'); // 変更なし
+  });
+});
+
+describe('ReviewSession.sendChatMessage before any review', () => {
+  function makeSession(over: {
+    text?: string;
+    startChat?: any;
+    chat?: any;
+    systemPrompt?: string;
+    saveSessionId?: any;
+    saveState?: any;
+    review?: any;
+  } = {}) {
+    const editor = makeEditorBridge(over.text ?? 'レビュー前のノート本文');
+    const runner = {
+      review: over.review ?? vi.fn(),
+      startChat: over.startChat ?? vi.fn(async () => ({ reply: '最初の答え', newSessionId: 'chat-1' })),
+      chat: over.chat ?? vi.fn(async () => ({ reply: '続きの答え' })),
+    };
+    const resolvePrompt = vi.fn(async () => ({ systemPrompt: over.systemPrompt ?? '', sources: [] }));
+    const session = new ReviewSession({
+      notePath: 'n.md', editor,
+      anchorStore: {
+        loadState: async () => ({ anchors: [], chat: [] }),
+        saveState: over.saveState ?? (async () => {}),
+      },
+      runner, textlint: { lint: async () => ({ available: true, messages: [] }) } as any,
+      promptResolver: { resolvePrompt },
+      vaultDir: '/v',
+      saveSessionId: over.saveSessionId,
+    });
+    return { session, runner, editor, resolvePrompt };
+  }
+
+  it('starts a chat with the current note text and continues it with chat()', async () => {
+    const { session, runner } = makeSession({ text: '本文です' });
+
+    await expect(session.sendChatMessage('結論は？')).resolves.toBe('最初の答え');
+    await expect(session.sendChatMessage('詳しく')).resolves.toBe('続きの答え');
+
+    expect(runner.startChat).toHaveBeenCalledOnce();
+    expect(runner.startChat).toHaveBeenCalledWith(expect.objectContaining({
+      text: '本文です', message: '結論は？', vaultDir: '/v',
+    }));
+    expect(session.sessionId).toBe('chat-1');
+    // The second question reuses the opened conversation instead of starting another.
+    expect(runner.chat).toHaveBeenCalledOnce();
+    expect(runner.chat).toHaveBeenCalledWith(expect.objectContaining({
+      message: '詳しく', sessionId: 'chat-1',
+    }));
+    expect(session.chatLog.map((m) => m.kind)).toEqual(['user', 'ai', 'user', 'ai']);
+  });
+
+  it('reads the note text when the question is asked, not when the session was created', async () => {
+    const { session, runner, editor } = makeSession({ text: '古い本文' });
+    editor.text = '編集後の本文';
+
+    await session.sendChatMessage('q');
+
+    expect(runner.startChat).toHaveBeenCalledWith(expect.objectContaining({ text: '編集後の本文' }));
+  });
+
+  it('uses a plain chat instruction when the note has no editor prompt', async () => {
+    const { session, runner } = makeSession({ systemPrompt: '' });
+
+    await session.sendChatMessage('q');
+
+    const { systemPrompt } = (runner.startChat as any).mock.calls[0][0];
+    expect(systemPrompt).toBe(buildChatSystemPrompt(''));
+    expect(systemPrompt).toContain('編集者');
+    expect(systemPrompt.trim()).toBe(systemPrompt);
+  });
+
+  it('adds the resolved editor prompt after the chat instruction', async () => {
+    const { session, runner, resolvePrompt } = makeSession({ systemPrompt: 'です・ます調で書く' });
+
+    await session.sendChatMessage('q');
+
+    expect(resolvePrompt).toHaveBeenCalledWith('n.md');
+    const { systemPrompt } = (runner.startChat as any).mock.calls[0][0];
+    expect(systemPrompt.startsWith(buildChatSystemPrompt(''))).toBe(true);
+    expect(systemPrompt).toContain('です・ます調で書く');
+  });
+
+  it('saves the new session id once so a reload can resume the conversation', async () => {
+    const saveSessionId = vi.fn(async () => {});
+    const { session } = makeSession({ saveSessionId });
+
+    await session.sendChatMessage('q1');
+    await session.sendChatMessage('q2');
+
+    expect(saveSessionId).toHaveBeenCalledOnce();
+    expect(saveSessionId).toHaveBeenCalledWith('chat-1');
+  });
+
+  it('still returns the answer when saving the session id fails', async () => {
+    const saveSessionId = vi.fn(async () => { throw new Error('disk full'); });
+    const { session } = makeSession({ saveSessionId });
+
+    await expect(session.sendChatMessage('q')).resolves.toBe('最初の答え');
+
+    expect(session.sessionId).toBe('chat-1');
+    expect(session.chatLog.map((m) => m.kind)).toEqual(['user', 'ai']);
+  });
+
+  it('persists the chat log after the first answer', async () => {
+    const saveState = vi.fn(async () => {});
+    const { session } = makeSession({ saveState });
+
+    await session.sendChatMessage('q');
+
+    const last = saveState.mock.calls.at(-1) as any;
+    expect(last[1].chat.map((m: any) => m.kind)).toEqual(['user', 'ai']);
+  });
+
+  it('stays without a session when the first question fails, so the next one starts again', async () => {
+    const startChat = vi.fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ reply: 'やり直しの答え', newSessionId: 'chat-2' });
+    const saveSessionId = vi.fn(async () => {});
+    const { session, runner } = makeSession({ startChat, saveSessionId });
+
+    await expect(session.sendChatMessage('q')).rejects.toThrow('boom');
+    expect(session.sessionId).toBeNull();
+    expect(saveSessionId).not.toHaveBeenCalled();
+    expect(session.chatLog.map((m) => m.kind)).toEqual(['user', 'err']);
+
+    await expect(session.sendChatMessage('q')).resolves.toBe('やり直しの答え');
+    expect(session.sessionId).toBe('chat-2');
+    expect(runner.chat).not.toHaveBeenCalled();
+  });
+
+  it('keeps a review session that finished while the first question was waiting for its answer', async () => {
+    let finishChat!: (v: { reply: string; newSessionId: string }) => void;
+    const startChat = vi.fn(() => new Promise<{ reply: string; newSessionId: string }>((resolve) => {
+      finishChat = resolve;
+    }));
+    const saveSessionId = vi.fn(async () => {});
+    const review = vi.fn(async () => ({ comments: [], newSessionId: 'review-1' }));
+    const { session } = makeSession({ startChat, saveSessionId, review });
+
+    const pending = session.sendChatMessage('q');
+    await vi.waitFor(() => expect(startChat).toHaveBeenCalled());
+    await session.runReview('full');
+    finishChat({ reply: '遅れて届いた答え', newSessionId: 'chat-late' });
+
+    await expect(pending).resolves.toBe('遅れて届いた答え');
+    expect(session.sessionId).toBe('review-1');
+    expect(saveSessionId).not.toHaveBeenCalled();
+  });
+
+  it('starts a new conversation when the runner has forgotten the restored session id', async () => {
+    const chat = vi.fn(async () => { throw new ConversationGoneError('no longer available'); });
+    const saveSessionId = vi.fn(async () => {});
+    const { session, runner } = makeSession({ text: '本文です', chat, saveSessionId });
+    // The id a previous run wrote to the note's frontmatter; an in-memory runner lost it on reload.
+    session.sessionId = 'stale-id';
+
+    await expect(session.sendChatMessage('結論は？')).resolves.toBe('最初の答え');
+
+    expect(chat).toHaveBeenCalledOnce();
+    expect(runner.startChat).toHaveBeenCalledWith(expect.objectContaining({
+      text: '本文です', message: '結論は？',
+    }));
+    expect(session.sessionId).toBe('chat-1');
+    expect(saveSessionId).toHaveBeenCalledWith('chat-1');
+    expect(session.chatLog.map((m) => m.kind)).toEqual(['user', 'ai']);
+  });
+
+  it('does not start over for other chat errors, so a transient failure keeps the conversation', async () => {
+    const chat = vi.fn(async () => { throw new Error('network down'); });
+    const { session, runner } = makeSession({ chat });
+    session.sessionId = 'live-id';
+
+    await expect(session.sendChatMessage('q')).rejects.toThrow('network down');
+
+    expect(runner.startChat).not.toHaveBeenCalled();
+    expect(session.sessionId).toBe('live-id');
+  });
+
+  it('a later review still starts from a fresh session and replaces the chat session', async () => {
+    const review = vi.fn(async () => ({ comments: [], newSessionId: 'review-1' }));
+    const { session } = makeSession({ review });
+
+    await session.sendChatMessage('q');
+    expect(session.sessionId).toBe('chat-1');
+    await session.runReview('full');
+
+    expect(review).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+    expect(session.sessionId).toBe('review-1');
   });
 });

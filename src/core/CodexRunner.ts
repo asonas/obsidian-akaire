@@ -1,8 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
 import type { ReviewComment } from '../types';
 import { extractJsonObject } from '../util/extractJsonObject';
-import { buildReviewUserPrompt } from './ClaudeRunner';
-import type { ChatArgs, ReviewArgs, ReviewResult } from './ReviewRunner';
+import { buildReviewUserPrompt, buildStartChatUserPrompt } from './ClaudeRunner';
+import type {
+  ChatArgs, ReviewArgs, ReviewResult, StartChatArgs, StartChatResult,
+} from './ReviewRunner';
 
 type SpawnFn = (cmd: string, args: string[], opts?: { cwd?: string }) => ChildProcess;
 
@@ -16,13 +18,7 @@ export class CodexRunner {
 
   async review(args: ReviewArgs): Promise<ReviewResult> {
     const prompt = `${args.systemPrompt}\n\n${buildReviewUserPrompt(args)}`;
-    const argv = [
-      'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check',
-      '-c', 'approval_policy="never"',
-    ];
-    if (this.opts.model) argv.push('--model', this.opts.model);
-    argv.push('-');
-    const result = await this.run(argv, prompt, args.vaultDir, args.signal);
+    const result = await this.run(this.buildExecArgs(), prompt, args.vaultDir, args.signal);
     const parsed = extractJsonObject(result.reply) as { comments?: unknown };
     if (!Array.isArray(parsed.comments)) throw new Error('Codex schema mismatch');
     return {
@@ -31,6 +27,12 @@ export class CodexRunner {
       rawStdout: result.stdout,
       structuredOutput: parsed,
     };
+  }
+
+  async startChat(args: StartChatArgs): Promise<StartChatResult> {
+    const prompt = `${args.systemPrompt}\n\n${buildStartChatUserPrompt(args)}`;
+    const result = await this.run(this.buildExecArgs(), prompt, args.vaultDir, args.signal);
+    return { reply: result.reply, newSessionId: result.sessionId };
   }
 
   async chat(args: ChatArgs): Promise<{ reply: string }> {
@@ -42,6 +44,18 @@ export class CodexRunner {
     if (this.opts.model) argv.push('--model', this.opts.model);
     argv.push(args.sessionId, '-');
     return { reply: (await this.run(argv, args.message, args.vaultDir, args.signal)).reply };
+  }
+
+  // A fresh `codex exec` thread. Review and the first chat question share it,
+  // and the thread id it reports is what `chat()` later resumes.
+  private buildExecArgs(): string[] {
+    const argv = [
+      'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check',
+      '-c', 'approval_policy="never"',
+    ];
+    if (this.opts.model) argv.push('--model', this.opts.model);
+    argv.push('-');
+    return argv;
   }
 
   private run(argv: string[], stdin: string, cwd: string, signal?: AbortSignal): Promise<{

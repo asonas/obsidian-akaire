@@ -413,7 +413,20 @@ export default class EditorPlugin extends Plugin {
       textlint: this.textlint,
       promptResolver: this.promptResolver,
       vaultDir: vaultRoot,
+      // 質問から始まったセッションも、レビューと同じく frontmatter に残す。
+      saveSessionId: (sessionId) => this.writeSessionId(file, sessionId),
     });
+  }
+
+  private writeSessionId(file: TFile, sessionId: string): Promise<void> {
+    return this.app.fileManager.processFrontMatter(
+      file,
+      (fm: Record<string, unknown>) => {
+        if (fm.editor_session !== sessionId) {
+          fm.editor_session = sessionId;
+        }
+      }
+    );
   }
 
   private async runReview(mode: 'full' | 'diff'): Promise<void> {
@@ -455,14 +468,7 @@ export default class EditorPlugin extends Plugin {
     if (this.session.sessionId && targetFile) {
       const currentView = this.app.workspace.getActiveViewOfType(MarkdownView);
       if (currentView?.file?.path === targetFile.path) {
-        await this.app.fileManager.processFrontMatter(
-          targetFile,
-          (fm: Record<string, unknown>) => {
-            if (fm.editor_session !== this.session!.sessionId) {
-              fm.editor_session = this.session!.sessionId;
-            }
-          }
-        );
+        await this.writeSessionId(targetFile, this.session.sessionId);
       }
     }
     // サイドバーをリフレッシュ

@@ -8,6 +8,7 @@ I wanted a writing reviewer that lives inside Obsidian instead of a separate tab
 
 - Sends a note (or just the paragraphs you have changed since the last review) to the selected LLM provider.
 - Renders comments in a sidebar, anchored to the paragraph each one is about.
+- Answers questions about the open note from the sidebar's question box, with or without running a review first.
 - Runs a bundled set of textlint rules in parallel and lists the lint results alongside the AI comments.
 - Stores review sessions in the note's frontmatter so reopening the file keeps the comments visible.
 
@@ -67,12 +68,12 @@ Comment anchors are stored under `.editor-state/` at the root of your vault. Add
 
 ## Network use
 
-Akaire sends the reviewed note through the selected provider. Claude Code and Codex are spawned as subprocesses and communicate with their configured remote services. Ollama requests are sent to the configured base URL, which defaults to `http://localhost:11434`. Custom Ollama headers are stored using Obsidian SecretStorage and are included in both connection tests and chat requests. The bundled textlint integration runs entirely locally.
+Akaire sends the reviewed note, or the note you ask a question about, through the selected provider. Claude Code and Codex are spawned as subprocesses and communicate with their configured remote services. Ollama requests are sent to the configured base URL, which defaults to `http://localhost:11434`. Custom Ollama headers are stored using Obsidian SecretStorage and are included in both connection tests and chat requests. The bundled textlint integration runs entirely locally.
 
 With the ChatGPT provider, Akaire talks to two hosts:
 
 - `auth.openai.com` for signing in, refreshing and revoking tokens, and fetching the key set that verifies the sign-in.
-- `api.openai.com` for the model list and for reviews and chat. The reviewed note is sent here. Akaire sets `store: false` on these requests and resends the conversation each turn instead of relying on server-side state.
+- `api.openai.com` for the model list and for reviews and chat. The reviewed note, or the note you ask a question about, is sent here. Akaire sets `store: false` on these requests and resends the conversation each turn instead of relying on server-side state.
 
 While you sign in, Akaire runs a temporary HTTP listener on `127.0.0.1` (port 1455, or another free port if that one is busy) to receive the browser's redirect. It only answers `GET /auth/callback`, and it is closed as soon as the redirect arrives, after five minutes, when you cancel, or when the plugin unloads. The sign-in tokens are stored per device in Obsidian SecretStorage. They are not written to the plugin's `data.json`, so they are not synced with your vault, and they are never logged or shown.
 
