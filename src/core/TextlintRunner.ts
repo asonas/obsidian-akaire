@@ -92,11 +92,15 @@ export class TextlintRunner {
         log('error', 'TextlintRunner spawn error', { binary: this.opts.binary, error: e.message });
         if (this.opts.fallback) {
           const installCommand = buildTextlintInstallCommand(readConfigText(upwardConfig));
-          void this.opts.fallback.lint(filePath).then((result) => {
-            resolve(result.available ? { ...result, installCommand } : result);
-          }, (fallbackError: Error) => {
-            resolve({ available: false, reason: `built-in textlint error: ${fallbackError.message}` });
-          });
+          const fallback = this.opts.fallback;
+          void (async () => {
+            try {
+              const result = await fallback.lint(filePath);
+              resolve(result.available ? { ...result, installCommand } : result);
+            } catch (fallbackError) {
+              resolve({ available: false, reason: `built-in textlint error: ${(fallbackError as Error).message}` });
+            }
+          })();
         } else {
           resolve({ available: false, reason: `spawn error: ${e.message}` });
         }

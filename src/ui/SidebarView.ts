@@ -324,12 +324,15 @@ export class SidebarView extends ItemView {
       const row = this.elState.createDiv({ cls: 'akaire-state__command' });
       row.createEl('code', { text: command });
       const copy = row.createEl('button', { text: 'コピー', attr: { type: 'button' } });
-      copy.addEventListener('click', () => {
-        void navigator.clipboard.writeText(command).then(
-          () => { copy.setText('コピーしました'); },
-          () => { copy.setText('コピーできませんでした'); },
-        );
-      });
+      const copyCommand = async () => {
+        try {
+          await navigator.clipboard.writeText(command);
+          copy.setText('コピーしました');
+        } catch {
+          copy.setText('コピーできませんでした');
+        }
+      };
+      copy.addEventListener('click', () => { void copyCommand(); });
     }
     if (opts.link) {
       this.elState.createEl('a', {
