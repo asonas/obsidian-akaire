@@ -9,7 +9,22 @@ import {
 import { isChatGptError, MANAGE_USAGE_URL } from './core/ChatGptError';
 import type EditorPlugin from './main';
 
-export type LlmProvider = 'claude' | 'codex' | 'ollama' | 'chatgpt';
+// A row action rendered as a real button. The declarative `action` row is
+// clickable as a whole but does not look like a button.
+function button(
+  text: string,
+  onClick: () => void,
+  opts: { cta?: boolean; disabled?: boolean } = {},
+): (setting: Setting) => void {
+  return (setting) => {
+    setting.addButton((b) => {
+      b.setButtonText(text).setDisabled(opts.disabled ?? false).onClick(onClick);
+      if (opts.cta) b.setCta();
+    });
+  };
+}
+
+export type LlmProvider ='claude' | 'codex' | 'ollama' | 'chatgpt';
 
 export type AkaireSettings = {
   provider: LlmProvider;
@@ -68,22 +83,19 @@ export class AkaireSettingTab extends PluginSettingTab {
     }
     const chatgpt = this.plugin.getChatGptStatus();
     const isChatGpt = () => this.plugin.settings.provider === 'chatgpt';
-    const signInAction = chatgpt.signedIn
+    const account = chatgpt.signedIn
       ? {
-        name: 'Sign out',
-        desc: 'このデバイスのサインイン情報を削除し、トークンを取り消します',
-        action: () => { void this.signOutChatGpt(); },
+        desc: `${chatgpt.email ?? 'ChatGPT アカウント'} でサインイン中です。使用量は ChatGPT プランから消費されます`,
+        render: button('サインアウト', () => { void this.signOutChatGpt(); }),
       }
       : chatgpt.signingIn
         ? {
-          name: 'Cancel sign-in',
-          desc: 'ブラウザでの承認を待っています。キャンセルするとこの待ち受けを終了します',
-          action: () => { this.plugin.cancelChatGptSignIn(); },
+          desc: 'ブラウザでの承認を待っています',
+          render: button('キャンセル', () => { this.plugin.cancelChatGptSignIn(); }),
         }
         : {
-          name: 'Continue with ChatGPT',
           desc: 'ブラウザで ChatGPT にサインインします。この機能は OpenAI のプレビューです',
-          action: () => { void this.signInChatGpt(); },
+          render: button('Continue with ChatGPT', () => { void this.signInChatGpt(); }, { cta: true }),
         };
 
     return [
@@ -142,13 +154,14 @@ export class AkaireSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: this.testingOllama ? 'Testing connection…' : 'Test connection',
+        name: 'Connection',
         desc: '接続を確認し、このサーバーで利用できるモデルを取得します',
         visible: () => this.plugin.settings.provider === 'ollama',
-        disabled: () => this.testingOllama,
-        action: () => {
-          void this.testOllamaConnection();
-        },
+        render: button(
+          this.testingOllama ? 'テスト中…' : '接続をテスト',
+          () => { void this.testOllamaConnection(); },
+          { disabled: this.testingOllama },
+        ),
       },
       {
         name: 'Ollama model',
@@ -165,23 +178,8 @@ export class AkaireSettingTab extends PluginSettingTab {
       },
       {
         name: 'ChatGPT account',
-        desc: chatgpt.signedIn
-          ? `${chatgpt.email ?? 'ChatGPT アカウント'} でサインイン中です。使用量は ChatGPT プランから消費されます`
-          : 'サインインしていません',
+        ...account,
         visible: isChatGpt,
-      },
-      {
-        ...signInAction,
-        visible: isChatGpt,
-      },
-      {
-        name: this.refreshingChatGptModels ? 'Refreshing models…' : 'Refresh models',
-        desc: 'ChatGPT プランで使えるモデルの一覧を取得します',
-        visible: isChatGpt,
-        disabled: () => !chatgpt.signedIn || this.refreshingChatGptModels,
-        action: () => {
-          void this.refreshChatGptModels();
-        },
       },
       {
         name: 'ChatGPT model',
@@ -197,12 +195,20 @@ export class AkaireSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: 'Manage usage',
+        name: 'Model list',
+        desc: 'ChatGPT プランで使えるモデルの一覧を取得し直します',
+        visible: isChatGpt,
+        render: button(
+          this.refreshingChatGptModels ? '取得中…' : '再取得',
+          () => { void this.refreshChatGptModels(); },
+          { disabled: !chatgpt.signedIn || this.refreshingChatGptModels },
+        ),
+      },
+      {
+        name: 'Usage',
         desc: 'ChatGPT の設定で、プランの使用量を確認します',
         visible: isChatGpt,
-        action: () => {
-          window.open(MANAGE_USAGE_URL);
-        },
+        render: button('使用量を管理', () => { window.open(MANAGE_USAGE_URL); }),
       },
     ];
   }
