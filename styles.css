@@ -7,7 +7,8 @@
   color: var(--text-normal);
 }
 
-.akaire-hidden { display: none; }
+/* Toggled from code. It must beat the display value of any component class. */
+.akaire-root .akaire-hidden { display: none; }
 
 /* ---- note and last review ---- */
 .akaire-meta {
@@ -45,10 +46,6 @@
 }
 .akaire-state__body {
   margin: 0;
-}
-.akaire-state__hint {
-  margin: var(--size-4-2) 0 0 0;
-  color: var(--text-faint);
 }
 .akaire-state[data-kind="error"],
 .akaire-state[data-kind="notice"] {
@@ -164,19 +161,17 @@
   font-size: var(--font-ui-smaller);
 }
 /* Secondary actions read as text so the suggestion's 適用 stands out. */
-.akaire-card__buttons button:not(.mod-cta),
-.akaire-chat__hints .akaire-chat__hint {
+.akaire-card__buttons button:not(.mod-cta) {
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
 }
-.akaire-card__buttons button:not(.mod-cta):hover,
-.akaire-chat__hints .akaire-chat__hint:hover {
+.akaire-card__buttons button:not(.mod-cta):hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-/* ---- questions about the review ---- */
+/* ---- questions about the note ---- */
 .akaire-chat {
   padding-top: var(--size-4-3);
   border-top: 1px solid var(--background-modifier-border);
@@ -186,19 +181,6 @@
 }
 .akaire-chat__title {
   font-weight: var(--font-semibold);
-}
-
-.akaire-chat__hints {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-4-1);
-  margin-bottom: var(--size-4-2);
-}
-.akaire-chat__hints .akaire-chat__hint {
-  height: auto;
-  padding: var(--size-2-2) var(--size-4-2);
-  border: 1px solid var(--background-modifier-border);
-  font-size: var(--font-ui-smaller);
 }
 
 .akaire-chat__log {

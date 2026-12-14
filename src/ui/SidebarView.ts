@@ -15,12 +15,6 @@ export type SidebarActions = {
   onReviewDiff: () => void;
 };
 
-const CHAT_HINTS = [
-  'もっと厳しく',
-  '別の言い回しを3案',
-  '導入を2割短く',
-  '結論部の論理を再点検',
-];
 
 export class SidebarView extends ItemView {
   private currentSession: ReviewSession | null = null;
@@ -36,7 +30,6 @@ export class SidebarView extends ItemView {
   private elChatLog!: HTMLElement;
   private elChatInput!: HTMLTextAreaElement;
   private elChatSend!: HTMLButtonElement;
-  private elChatHints!: HTMLElement;
   private elChatLocked!: HTMLElement;
 
   constructor(leaf: WorkspaceLeaf) {
@@ -92,35 +85,20 @@ export class SidebarView extends ItemView {
     const chatHead = chat.createDiv({ cls: 'akaire-chat__head' });
     chatHead.createSpan({
       cls: 'akaire-chat__title',
-      text: 'レビューについて質問する',
+      text: '内容について質問する',
     });
-
-    this.elChatHints = chat.createDiv({ cls: 'akaire-chat__hints' });
-    for (const hint of CHAT_HINTS) {
-      const chip = this.elChatHints.createEl('button', {
-        cls: 'akaire-chat__hint',
-        text: hint,
-        attr: { type: 'button' },
-      });
-      chip.addEventListener('click', () => {
-        this.elChatInput.value = this.elChatInput.value
-          ? `${this.elChatInput.value}\n${hint}`
-          : hint;
-        this.elChatInput.focus();
-      });
-    }
 
     this.elChatLog = chat.createDiv({ cls: 'akaire-chat__log' });
 
     this.elChatLocked = chat.createEl('p', {
       cls: 'akaire-chat__locked',
-      text: 'レビューを実行すると、結果について質問できます。',
+      text: 'レビューを実行すると、本文やレビュー結果について質問できます。',
     });
 
     const form = chat.createDiv({ cls: 'akaire-chat__form' });
     this.elChatInput = form.createEl('textarea', {
       cls: 'akaire-chat__input',
-      attr: { placeholder: '例: もっと厳しく見て', rows: '3' },
+      attr: { placeholder: '例: 2段落目の主張は読み手に伝わりますか？', rows: '3' },
     });
     this.elChatSend = form.createEl('button', {
       cls: 'akaire-chat__send mod-cta',
@@ -290,7 +268,6 @@ export class SidebarView extends ItemView {
     kind: 'empty' | 'reviewing' | 'error' | 'notice';
     title: string;
     body: string;
-    hint?: string;
     command?: string;
   }): void {
     if (!this.elState) return;
@@ -310,9 +287,6 @@ export class SidebarView extends ItemView {
           () => { copy.setText('コピーできませんでした'); },
         );
       });
-    }
-    if (opts.hint) {
-      this.elState.createEl('p', { cls: 'akaire-state__hint', text: opts.hint });
     }
   }
   private clearStateBlock(): void {
@@ -351,9 +325,6 @@ export class SidebarView extends ItemView {
     this.elChatInput.disabled = !hasSession;
     this.elChatSend.disabled = !hasSession;
     this.elChatLocked.toggleClass('akaire-hidden', hasSession);
-    if (this.elChatHints) {
-      this.elChatHints.toggleClass('akaire-hidden', !hasSession);
-    }
   }
 
   private wireActions(): void {
