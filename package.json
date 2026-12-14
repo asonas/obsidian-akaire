@@ -1,6 +1,6 @@
 {
   "name": "akaire",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Review your writing in Obsidian with Claude Code, Codex, Ollama, or ChatGPT",
   "main": "dist/main.js",
   "scripts": {
