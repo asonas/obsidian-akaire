@@ -72,9 +72,11 @@ export class TextlintRunner {
       const child = this.opts.spawn(this.opts.binary, args, cwd ? { cwd } : undefined);
       let stdout = '';
       let stderr = '';
+      let spawnFailed = false;
       child.stdout?.on('data', (d: Buffer) => { stdout += d.toString(); });
       child.stderr?.on('data', (d: Buffer) => { stderr += d.toString(); });
       child.on('error', (e) => {
+        spawnFailed = true;
         log('error', 'TextlintRunner spawn error', { binary: this.opts.binary, error: e.message });
         if (this.opts.fallback) {
           void this.opts.fallback.lint(filePath).then(resolve, (fallbackError: Error) => {
@@ -86,6 +88,9 @@ export class TextlintRunner {
       });
       child.on('close', (code) => {
         log('info', 'TextlintRunner closed', { code, stdoutLen: stdout.length, stderr: stderr.trim() });
+        // spawn に失敗すると Node は error の後に close も code -2 などで発火させる。
+        // 結果は error ハンドラ側（フォールバック）に任せる。
+        if (spawnFailed) return;
         if (code !== 0 && code !== 1) {
           resolve({ available: false, reason: `exit ${code}: ${stderr.trim()}` });
           return;
