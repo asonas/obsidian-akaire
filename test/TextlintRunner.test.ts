@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect } from 'vitest';
 import { TextlintRunner } from '../src/core/TextlintRunner';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -33,6 +33,26 @@ describe('TextlintRunner', () => {
     expect(result.available).toBe(false);
     if (!result.available) {
       expect(result.reason).toMatch(/exit 127/);
+    }
+  });
+
+  it('uses the fallback when the textlint binary cannot be spawned', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'akaire-textlint-enoent-'));
+    try {
+      writeFileSync(path.join(dir, '.textlintrc.json'), '{"rules":{}}');
+      const runner = new TextlintRunner({
+        binary: 'akaire-nonexistent-textlint',
+        spawn: nodeSpawn,
+        fallback: {
+          lint: () => new Promise((resolve) => {
+            setTimeout(() => resolve({ available: true, messages: [] }), 20);
+          }),
+        },
+      });
+      const result = await runner.lint(path.join(dir, 'note.md'));
+      expect(result).toEqual({ available: true, messages: [] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
