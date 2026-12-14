@@ -16,6 +16,12 @@ import { CodexRunner } from './core/CodexRunner';
 import { OllamaRunner } from './core/OllamaRunner';
 import { OllamaClient, parseHttpHeaders } from './core/OllamaClient';
 import { storeOllamaHeadersSecret } from './core/OllamaHeaderSecret';
+import { ChatGptAuth, type ChatGptStatus, type RequestFn } from './core/ChatGptAuth';
+import { ChatGptClient } from './core/ChatGptClient';
+import { isChatGptError } from './core/ChatGptError';
+import { startCallbackListener } from './core/ChatGptLoopback';
+import { ChatGptRunner } from './core/ChatGptRunner';
+import { ChatGptPlanNoticeModal } from './ui/ChatGptPlanNoticeModal';
 import type { ReviewRunner } from './core/ReviewRunner';
 import { TextlintRunner } from './core/TextlintRunner';
 import { BuiltinTextlintRunner } from './core/BuiltinTextlintRunner';
@@ -40,10 +46,22 @@ function getCmView(editor: Editor): EditorView {
   return (editor as EditorWithCm).cm;
 }
 
+// The Obsidian side of ChatGPT's injected IO. Only status and body text are
+// read: `requestUrl().json` throws on empty or non-JSON bodies (revoke, SSE).
+const chatGptRequest: RequestFn = async (request) => {
+  const response = await requestUrl(request);
+  return { status: response.status, text: response.text };
+};
+
 export default class EditorPlugin extends Plugin {
   settings: AkaireSettings = DEFAULT_SETTINGS;
   private session: ReviewSession | null = null;
   private runner!: ReviewRunner;
+  // Created once: createRunner() runs on every saveSettings(), and the refresh
+  // single-flight and the sign-in listener must outlive each runner.
+  private chatgptAuth!: ChatGptAuth;
+  private chatgptClient!: ChatGptClient;
+  private chatgptSignIns = 0;
   private textlint!: TextlintRunner;
   private anchorStore!: AnchorStore;
   private promptResolver!: PromptResolver;
@@ -52,6 +70,20 @@ export default class EditorPlugin extends Plugin {
 
   async onload(): Promise<void> {
     await this.loadSettings();
+    // Ahead of getVaultRoot(), which throws off the desktop, so onunload() can close it.
+    this.chatgptAuth = new ChatGptAuth({
+      request: chatGptRequest,
+      secrets: this.app.secretStorage,
+      listen: startCallbackListener,
+      openUrl: (url) => {
+        window.open(url);
+      },
+    });
+    this.chatgptClient = new ChatGptClient({
+      request: chatGptRequest,
+      tokens: this.chatgptAuth,
+    });
+
     const vaultRoot = this.getVaultRoot();
     log('info', 'plugin onload start', {
       vaultRoot,
@@ -90,6 +122,7 @@ export default class EditorPlugin extends Plugin {
           void this.runReview('diff');
         },
       });
+      v.setChatGptPlanNotice(this.settings.provider === 'chatgpt');
       return v;
     });
     this.registerEditorExtension([anchorField, jumpFlashField]);
@@ -140,6 +173,11 @@ export default class EditorPlugin extends Plugin {
       codexBin: resolveBinary('codex'),
     });
     this.session = null;
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EDITOR)) {
+      if (leaf.view instanceof SidebarView) {
+        leaf.view.setChatGptPlanNotice(this.settings.provider === 'chatgpt');
+      }
+    }
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     void this.onLeafChange(view?.leaf ?? null);
   }
@@ -150,6 +188,58 @@ export default class EditorPlugin extends Plugin {
       headers: parseHttpHeaders(this.getOllamaHeaders()),
     }, requestUrl);
     return client.listModels();
+  }
+
+  getChatGptStatus(): ChatGptStatus & { signingIn: boolean } {
+    return { ...this.chatgptAuth.getStatus(), signingIn: this.chatgptSignIns > 0 };
+  }
+
+  /** Resolves once the user has approved in the browser and the tokens are stored. */
+  async signInChatGpt(): Promise<void> {
+    this.chatgptSignIns += 1;
+    try {
+      await this.chatgptAuth.signIn();
+    } finally {
+      this.chatgptSignIns -= 1;
+    }
+
+    try {
+      await this.loadChatGptModels();
+    } catch (error) {
+      // The user can retry from "Refresh models"; sign-in itself succeeded.
+      log('warn', 'chatgpt model list failed after sign-in', {
+        code: isChatGptError(error) ? error.code : undefined,
+      });
+    }
+    // Reaching here means the token response confirmed the plan scope.
+    const showNotice = !this.settings.chatgptPlanNoticeShown;
+    this.settings.chatgptPlanNoticeShown = true;
+    await this.saveSettings();
+    if (showNotice) new ChatGptPlanNoticeModal(this.app).open();
+  }
+
+  cancelChatGptSignIn(): void {
+    this.chatgptAuth.cancelSignIn();
+  }
+
+  /** Sign-in is per device, so the vault-synced model list is left as it is. */
+  signOutChatGpt(): Promise<{ revoked: boolean }> {
+    return this.chatgptAuth.signOut();
+  }
+
+  async refreshChatGptModels(): Promise<string[]> {
+    const models = await this.loadChatGptModels();
+    await this.saveSettings();
+    return models;
+  }
+
+  private async loadChatGptModels(): Promise<string[]> {
+    const models = await this.chatgptClient.listModels();
+    this.settings.chatgptModels = models;
+    if (models.length > 0 && !models.includes(this.settings.chatgptModel)) {
+      this.settings.chatgptModel = models[0];
+    }
+    return models;
   }
 
   private createRunner(binaries: { claudeBin: string; codexBin: string }): ReviewRunner {
@@ -166,6 +256,12 @@ export default class EditorPlugin extends Plugin {
         baseUrl: this.settings.ollamaBaseUrl,
         model: this.settings.ollamaModel,
         headersText: this.getOllamaHeaders(),
+      });
+    }
+    if (this.settings.provider === 'chatgpt') {
+      return new ChatGptRunner({
+        client: this.chatgptClient,
+        model: this.settings.chatgptModel,
       });
     }
     return new ClaudeRunner({
@@ -200,6 +296,7 @@ export default class EditorPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.chatgptAuth.cancelSignIn();
     this.currentAbort?.abort();
     if (this.session) void this.session.persist();
   }
@@ -347,6 +444,10 @@ export default class EditorPlugin extends Plugin {
         return;
       }
       log('error', 'runReview failed', { error: (e as Error).message });
+      if (isChatGptError(e, 'usage_limit_exceeded')) {
+        sidebar()?.showUsageLimit();
+        return;
+      }
       sidebar()?.setBanner?.(`レビュー失敗: ${(e as Error).message}`);
       return;
     }

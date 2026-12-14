@@ -2,6 +2,7 @@ import { ItemView, WorkspaceLeaf } from 'obsidian';
 import { EditorView } from '@codemirror/view';
 import { setJumpFlash } from '../editor/decoration';
 import { log } from '../util/logger';
+import { isChatGptError, MANAGE_USAGE_URL } from '../core/ChatGptError';
 import { renderCommentCard, type CommentCardCallbacks } from './CommentCard';
 import type { ReviewComment } from '../types';
 import type { ReviewSession } from '../core/ReviewSession';
@@ -20,9 +21,12 @@ export class SidebarView extends ItemView {
   private currentSession: ReviewSession | null = null;
   private currentEditorView: EditorView | null = null;
   private actions: SidebarActions | null = null;
+  private chatGptPlanNotice = false;
+  private usageLimitShown = false;
 
   private elMeta!: HTMLElement;
   private elActions!: HTMLElement;
+  private elPlan!: HTMLElement;
   private elState!: HTMLElement;
   private elSection!: HTMLElement;
   private elCards!: HTMLElement;
@@ -45,6 +49,37 @@ export class SidebarView extends ItemView {
     this.wireActions();
   }
 
+  /** Shows the "using your ChatGPT plan" line while the ChatGPT provider is selected. */
+  setChatGptPlanNotice(visible: boolean): void {
+    this.chatGptPlanNotice = visible;
+    this.renderPlanNotice();
+  }
+
+  showUsageLimit(): void {
+    this.setPhase('error');
+    this.setStateBlock({
+      kind: 'error',
+      title: '使用量の上限に達しました',
+      body: 'ChatGPT の設定でプランまたはこのアプリの上限を確認してください。',
+      link: { text: '使用量を管理', href: MANAGE_USAGE_URL },
+    });
+    this.usageLimitShown = true;
+  }
+
+  private renderPlanNotice(): void {
+    if (!this.elPlan) return;
+    this.elPlan.empty();
+    this.elPlan.toggleClass('akaire-hidden', !this.chatGptPlanNotice);
+    if (!this.chatGptPlanNotice) return;
+    this.elPlan.createSpan({ text: 'ChatGPT プランを使用中' });
+    this.elPlan.createSpan({ cls: 'akaire-plan__sep', text: '·' });
+    this.elPlan.createEl('a', {
+      text: '使用量を管理',
+      href: MANAGE_USAGE_URL,
+      attr: { target: '_blank', rel: 'noopener' },
+    });
+  }
+
   onOpen(): Promise<void> {
     const root = this.contentEl;
     root.empty();
@@ -64,6 +99,10 @@ export class SidebarView extends ItemView {
       text: '差分のみ',
       attr: { type: 'button', 'data-action': 'review-diff' },
     });
+
+    // ---- plan line (ChatGPT provider only)
+    this.elPlan = wrap.createDiv({ cls: 'akaire-plan akaire-hidden' });
+    this.renderPlanNotice();
 
     // ---- transient state (empty / reviewing / error)
     this.elState = wrap.createDiv({ cls: 'akaire-state' });
@@ -269,8 +308,10 @@ export class SidebarView extends ItemView {
     title: string;
     body: string;
     command?: string;
+    link?: { text: string; href: string };
   }): void {
     if (!this.elState) return;
+    this.usageLimitShown = false;
     this.elState.empty();
     this.elState.setAttribute('data-kind', opts.kind);
     this.elState.removeClass('akaire-hidden');
@@ -288,9 +329,18 @@ export class SidebarView extends ItemView {
         );
       });
     }
+    if (opts.link) {
+      this.elState.createEl('a', {
+        cls: 'akaire-state__link',
+        text: opts.link.text,
+        href: opts.link.href,
+        attr: { target: '_blank', rel: 'noopener' },
+      });
+    }
   }
   private clearStateBlock(): void {
     if (!this.elState) return;
+    this.usageLimitShown = false;
     this.elState.empty();
     this.elState.addClass('akaire-hidden');
   }
@@ -374,8 +424,14 @@ export class SidebarView extends ItemView {
       try {
         const reply = await this.currentSession.sendChatMessage(msg);
         this.appendChatMsg('ai', reply);
+        if (this.usageLimitShown) {
+          // The limit block is stale once a reply went through.
+          this.refresh();
+          this.setPhase('reviewed');
+        }
       } catch (e) {
         this.appendChatMsg('err', (e as Error).message);
+        if (isChatGptError(e, 'usage_limit_exceeded')) this.showUsageLimit();
       } finally {
         this.updateChatLockUI();
       }
