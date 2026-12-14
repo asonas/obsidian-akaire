@@ -32,6 +32,21 @@
 }
 .akaire-actions button {
   flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-2);
+  cursor: pointer;
+}
+.akaire-actions button:not(.mod-cta) {
+  border: 1px solid var(--background-modifier-border-hover);
+}
+.akaire-actions__icon {
+  display: inline-flex;
+}
+.akaire-actions__icon svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
 }
 
 /* ---- ChatGPT plan line ---- */

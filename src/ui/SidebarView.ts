@@ -1,4 +1,4 @@
-import { ItemView, WorkspaceLeaf } from 'obsidian';
+import { ItemView, setIcon, WorkspaceLeaf } from 'obsidian';
 import { EditorView } from '@codemirror/view';
 import { setJumpFlash } from '../editor/decoration';
 import { log } from '../util/logger';
@@ -90,15 +90,17 @@ export class SidebarView extends ItemView {
 
     // ---- action bar
     this.elActions = wrap.createDiv({ cls: 'akaire-actions' });
-    this.elActions.createEl('button', {
-      text: '全文をレビュー',
-      cls: 'mod-cta',
-      attr: { type: 'button', 'data-action': 'review-full' },
-    });
-    this.elActions.createEl('button', {
-      text: '差分のみ',
-      attr: { type: 'button', 'data-action': 'review-diff' },
-    });
+    // テーマによってはボタンの影が無く平らに見えるので、アイコンで押せることを示す
+    const actionButton = (text: string, icon: string, action: string, cls?: string) => {
+      const button = this.elActions.createEl('button', {
+        cls,
+        attr: { type: 'button', 'data-action': action },
+      });
+      setIcon(button.createSpan({ cls: 'akaire-actions__icon' }), icon);
+      button.createSpan({ text });
+    };
+    actionButton('全文をレビュー', 'file-text', 'review-full', 'mod-cta');
+    actionButton('差分のみ', 'git-compare', 'review-diff');
 
     // ---- plan line (ChatGPT provider only)
     this.elPlan = wrap.createDiv({ cls: 'akaire-plan akaire-hidden' });
